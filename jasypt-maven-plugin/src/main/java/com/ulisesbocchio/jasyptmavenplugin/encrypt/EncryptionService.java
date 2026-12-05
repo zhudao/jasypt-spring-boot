@@ -2,6 +2,7 @@ package com.ulisesbocchio.jasyptmavenplugin.encrypt;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jasypt.encryption.StringEncryptor;
+import org.jasypt.exceptions.EncryptionOperationNotPossibleException;
 import org.jasypt.properties.EncryptableProperties;
 
 import java.util.function.Function;
@@ -18,10 +19,10 @@ import static java.util.regex.Pattern.DOTALL;
  */
 @Slf4j
 public class EncryptionService {
-    private final StringEncryptor encryptor;
-    private final Pattern reCharsREP;
+    private static final int MAX_VALUE_LENGTH_IN_MESSAGES = 40;
 
-    @SuppressWarnings("ReplaceAllDot")
+    private final StringEncryptor encryptor;
+
     /**
      * <p>Constructor for EncryptionService.</p>
      *
@@ -29,23 +30,21 @@ public class EncryptionService {
      */
     public EncryptionService(final StringEncryptor encryptor) {
         this.encryptor = encryptor;
-        String regExSpecialChars = "<([{\\^-=$!|]})?*+.>";
-        String regExSpecialCharsRE = regExSpecialChars.replaceAll(".", "\\\\$0");
-        this.reCharsREP = Pattern.compile("[" + regExSpecialCharsRE + "]");
-    }
-
-
-    private String quoteRegExSpecialChars(String s) {
-        Matcher m = reCharsREP.matcher(s);
-        return m.replaceAll("\\\\$0");
     }
 
     /**
-     * Replace all instance of pattern in the templateText, according to the replacer.
+     * A placeholder ends at the first suffix that follows its prefix, whatever comes after it. A value can therefore
+     * not contain the suffix.
+     */
+    private static Pattern firstSuffixPattern(final String prefix, final String suffix) {
+        return Pattern.compile(Pattern.quote(prefix) + "(.*?)" + Pattern.quote(suffix), DOTALL);
+    }
+
+    /**
+     * Replace every placeholder found by the pattern in the templateText, according to the replacer.
      *
      * @param templateText the template
-     * @param sourcePrefix property prefix
-     * @param sourceSuffix property suffix
+     * @param pattern      finds the placeholders; the value is the first capturing group
      * @param targetPrefix property prefix
      * @param targetSuffix property suffix
      * @param mutator      the replacement generator
@@ -53,14 +52,11 @@ public class EncryptionService {
      */
     private String replaceAll(
             final String templateText,
-            final String sourcePrefix,
-            final String sourceSuffix,
+            final Pattern pattern,
             final String targetPrefix,
             final String targetSuffix,
             final Function<String, String> mutator
     ) {
-      String regex = quoteRegExSpecialChars(sourcePrefix) + "(.*?)" + quoteRegExSpecialChars(sourceSuffix);
-      Pattern pattern = Pattern.compile(regex, DOTALL);
         Matcher matcher = pattern.matcher(templateText);
         StringBuffer result = new StringBuffer();
         String replacement;
@@ -86,7 +82,7 @@ public class EncryptionService {
      * @param decryptSuffix a {@link java.lang.String} object
      */
     public String decrypt(final String input, String encryptPrefix, String encryptSuffix, String decryptPrefix, String decryptSuffix) {
-        return replaceAll(input, encryptPrefix, encryptSuffix, decryptPrefix, decryptSuffix, encryptor::decrypt);
+        return replaceAll(input, firstSuffixPattern(encryptPrefix, encryptSuffix), decryptPrefix, decryptSuffix, this::decryptValue);
     }
 
     /**
@@ -94,13 +90,23 @@ public class EncryptionService {
      *
      * @param value the value
      * @return decrypted value
+     * @throws java.lang.IllegalStateException if the value cannot be decrypted with the configured encryptor
      */
     public String decryptValue(String value) {
-        return encryptor.decrypt(value);
+        try {
+            return encryptor.decrypt(value);
+        } catch (EncryptionOperationNotPossibleException e) {
+            throw new IllegalStateException("could not decrypt '" + abbreviate(value) + "'. Check that the password, the algorithm"
+                    + " and the other jasypt.encryptor.* settings are the ones the value was encrypted with", e);
+        }
+    }
+
+    private static String abbreviate(final String value) {
+        return value.length() <= MAX_VALUE_LENGTH_IN_MESSAGES ? value : value.substring(0, MAX_VALUE_LENGTH_IN_MESSAGES) + "...";
     }
 
     /**
-     * Encrypt all placeholders in the input.
+     * Encrypt all placeholders in the input. A placeholder ends at the first suffix that follows its prefix.
      *
      * @param input the string to scan for placeholders and encrypt
      * @return the input with encrypted placeholders.
@@ -110,7 +116,7 @@ public class EncryptionService {
      * @param decryptSuffix a {@link java.lang.String} object
      */
     public String encrypt(final String input, String encryptPrefix, String encryptSuffix, String decryptPrefix, String decryptSuffix) {
-        return replaceAll(input, decryptPrefix, decryptSuffix, encryptPrefix, encryptSuffix, encryptor::encrypt);
+        return replaceAll(input, firstSuffixPattern(decryptPrefix, decryptSuffix), encryptPrefix, encryptSuffix, encryptor::encrypt);
     }
 
     /**
@@ -121,6 +127,21 @@ public class EncryptionService {
      */
     public String encryptValue(String value) {
         return encryptor.encrypt(value);
+    }
+
+    /**
+     * Re-encrypt all encrypted placeholders in the input: each one is decrypted by the old service and encrypted
+     * again by this one. The decrypted values never appear in the text, so they may contain anything.
+     *
+     * @param input         the string to scan for encrypted placeholders
+     * @param oldService    the service that can decrypt the placeholders as they are now
+     * @param encryptPrefix a {@link java.lang.String} object
+     * @param encryptSuffix a {@link java.lang.String} object
+     * @return the input with re-encrypted placeholders.
+     */
+    public String reencrypt(final String input, final EncryptionService oldService, String encryptPrefix, String encryptSuffix) {
+        return replaceAll(input, firstSuffixPattern(encryptPrefix, encryptSuffix), encryptPrefix, encryptSuffix,
+                value -> encryptor.encrypt(oldService.decryptValue(value)));
     }
 
     /**
