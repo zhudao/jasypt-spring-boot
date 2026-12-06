@@ -60,7 +60,7 @@ not have to exist.
 |----------|-------------|---------|
 | `jasypt.encryptor.password` | Encryption password | Required |
 | `jasypt.encryptor.algorithm` | Encryption algorithm | `PBEWITHHMACSHA512ANDAES_256` |
-| `jasypt.encryptor.key-obtention-iterations` | Key obtention iterations | `1000` |
+| `jasypt.encryptor.key-obtention-iterations` | Key obtention iterations | `210000` for HMAC-SHA512 algorithms, `600000` otherwise (`1000` before 6.0) |
 | `jasypt.encryptor.pool-size` | Encryptor pool size | `1` |
 | `jasypt.encryptor.provider-name` | Security provider name | none (the JVM picks the provider) |
 | `jasypt.encryptor.provider-class-name` | Security provider class, see [Using Another Security Provider](#using-another-security-provider-bouncy-castle) | none |
@@ -68,7 +68,8 @@ not have to exist.
 | `jasypt.encryptor.iv-generator-classname` | IV generator class | `org.jasypt.iv.RandomIvGenerator` |
 | `jasypt.encryptor.string-output-type` | Output encoding | `base64` |
 
-The defaults are those of jasypt-spring-boot 5.0.0, the same as in 3.x and 4.x. All properties are listed in the
+The defaults are those of jasypt-spring-boot 6.0.0. To read values written with 5.0.x defaults, use the `upgrade`
+goal's `jasypt.plugin.old.major-version=5` setting. All properties are listed in the
 [Configuration properties reference](../README.md#configuration-properties-reference) of the main README.
 
 ### Asymmetric Encryption Properties
@@ -134,6 +135,15 @@ The prefixes and suffixes of all goals can be changed with `jasypt.plugin.encryp
 `jasypt.plugin.decrypt.prefix` and `jasypt.plugin.decrypt.suffix`. If you change the encrypt prefix or suffix, configure
 your application with the same `jasypt.encryptor.property.prefix` and `jasypt.encryptor.property.suffix`.
 
+Alternatively, encode the plaintext as Base64 so the encoded value cannot contain the default suffix:
+
+```properties
+password=DEC(base64:YWFhKWJiYg==)
+```
+
+The plugin decodes the `base64:` marker before encrypting, so this encrypts `aaa)bbb`. The marker is supported for
+`jasypt:encrypt` and `jasypt:encrypt-value`; invalid Base64 is rejected.
+
 ### decrypt
 
 Decrypts properties marked with `ENC(...)` and displays the result (does not modify files).
@@ -196,14 +206,18 @@ all values could be decrypted.
 
 ### upgrade
 
-Upgrades encrypted properties from an older version's default configuration to the current defaults.
+Upgrades encrypted properties from an older version's default configuration to the current defaults: the values are
+decrypted with the defaults of the version given and encrypted again with the current ones.
 
 ```bash
 mvn jasypt:upgrade -Djasypt.encryptor.password="mypassword"
 ```
 
 **Parameters:**
-- `jasypt.plugin.old.major-version` - Version to upgrade from (default: `2`)
+- `jasypt.plugin.old.major-version` - Version to upgrade from: `5`, `4` or `3` (the default is `5`) for values encrypted
+  with the key derivation defaults of versions before 6.0, `2` for values encrypted with the 2.x defaults
+
+See [Re-encrypt existing values](../README.md#re-encrypt-existing-values) for what the goal can and cannot convert.
 
 ### load
 
@@ -309,6 +323,19 @@ mvn jasypt:encrypt-value \
 Use the same provider and algorithm settings in your application. They can also be put in `application.properties`, where
 both the plugin and the application read them.
 
+## Logging and sensitive values
+
+The current development version does not echo input values in the plugin's conversion logs. DEBUG messages identify a
+simple property key and line number when available, otherwise only the line. `encrypt-value` prints its encrypted result
+without echoing the input. `decrypt` and `decrypt-value` intentionally print plaintext as their result; protect that output.
+
+This is a contract for the plugin's own messages, not a guarantee that Maven, other plugins, the shell or process listings
+hide command-line properties. Verbose Maven diagnostics can expose arguments supplied with `-D`, including credentials.
+Do not use real secrets in debug reproductions or assume this logging cleanup makes command-line arguments private.
+
+Placeholder boundaries are unchanged: the first suffix still ends a placeholder. For plaintext containing `)`, use
+non-colliding custom delimiters as documented above.
+
 ## Troubleshooting
 
 ### `Error Decrypting: could not decrypt '...'`
@@ -316,7 +343,9 @@ The value was encrypted with different settings than the ones the goal is runnin
 `jasypt.encryptor.algorithm`, `iv-generator-classname`, `key-obtention-iterations` and the other `jasypt.encryptor.*`
 settings, including the ones in your `application.properties` and in the active profile. `decrypt` tries every
 `ENC(...)` value in the file, so one value that was encrypted with another password makes the goal fail. Values encrypted
-with the defaults of jasypt-spring-boot 2.x can be converted with `jasypt:upgrade`.
+with the defaults of an earlier major version can be converted with `jasypt:upgrade`: by default it reads values written
+with the key derivation defaults of versions before 6.0 (1000 iterations, and for AES-GCM with a password the format
+without a stored salt), and with `-Djasypt.plugin.old.major-version=2` the ones written with the 2.x defaults.
 
 ### `No plugin found for prefix '.plugin.path=file'` or `Unknown lifecycle phase ".plugin.path=..."` on Windows
 PowerShell splits arguments such as `-Djasypt.plugin.path=file:...` at the first dot. Quote the whole argument, or run
@@ -388,13 +417,27 @@ run the goals of the freshly built plugin with a real Maven against small projec
 application whose own test reads the file the plugin encrypted. The integration tests need the Maven that runs the build
 and can be skipped with `-Dinvoker.skip=true`.
 
+`mvn install -DskipTests` still runs the Invoker tests: they are separate from Surefire unit tests. For an artifact-only
+installation after validation, use `mvn install -DskipTests -Dinvoker.skip=true`. Library CI runs the full `verify`
+coverage before that installation; samples CI does not repeat the plugin fixtures while preparing its library dependency.
+
+The fixture builds use the isolated `target/local-repo`, with the outer Maven repository as a file-based dependency
+source. CI caches the isolated dependency repository, excluding this build's own artifacts. Each nested Maven invocation
+has a 180-second timeout. If a fixture fails while downloading dependencies with HTTP 429, that is Maven Central rate
+limiting, not a reason to remove the fixture's assertions.
+
+Library CI uses `mvn verify -Dinvoker.offline=true`. This leaves the outer dependency resolution and Invoker preparation
+online but runs child Maven builds offline using the isolated repository and its cached file-based fallback. The fixture
+suite tests local plugin behavior, not repository availability. When adding a fixture-only dependency, prepare it through
+the Invoker configuration so a cold isolated test repository also works.
+
 ## Requirements
 
 - Java 17 or higher to run Maven (the plugin is tested on Java 17, 21 and 25)
 - Maven 3.9 (the plugin is built against Maven 3.9.6 and tested with Maven 3.9; older versions are not tested)
-- The plugin runs on its own class path, with jasypt-spring-boot 5.0.0 and Spring Boot 4.2.0; `encrypt-value` and
+- The plugin runs on its own class path, with jasypt-spring-boot 6.0.0 and Spring Boot 4.2.0; `encrypt-value` and
   `decrypt-value` also run in a directory without a project. The application that reads the encrypted values needs
-  jasypt-spring-boot with the same encryption settings; for version 5.0.0 of the library that means Spring Boot 4.0 or
+  jasypt-spring-boot with the same encryption settings; for version 6.0.0 of the library that means Spring Boot 4.0 or
   higher.
 
 ## License
