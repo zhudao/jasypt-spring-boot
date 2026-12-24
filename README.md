@@ -127,7 +127,7 @@ Use one of the following 3 methods (briefly explained above):
     <dependency>
             <groupId>com.github.ulisesbocchio</groupId>
             <artifactId>jasypt-spring-boot-starter</artifactId>
-            <version>6.0.0</version>
+            <version>6.1.1</version>
     </dependency>
 	```
 2. IF you don't use `@SpringBootApplication` or `@EnableAutoConfiguration` Auto Configuration annotations then add this dependency to your project:
@@ -136,7 +136,7 @@ Use one of the following 3 methods (briefly explained above):
     <dependency>
             <groupId>com.github.ulisesbocchio</groupId>
             <artifactId>jasypt-spring-boot</artifactId>
-            <version>6.0.0</version>
+            <version>6.1.1</version>
     </dependency>
 	```
 
@@ -643,7 +643,7 @@ To use the plugin, just add the following to your pom.xml:
     <plugin>
       <groupId>com.github.ulisesbocchio</groupId>
       <artifactId>jasypt-maven-plugin</artifactId>
-      <version>6.0.0</version>
+      <version>6.1.1</version>
     </plugin>
   </plugins>
 </build>
@@ -660,6 +660,49 @@ do not share a classpath with projects. If your application provides encryption 
 bean then this will not be picked up.
 
 In general, it is recommended to just rely on the secure default configuration.
+
+### Standalone CLI
+
+For environments without Maven, the `jasypt-cli` module produces an executable `-exec` jar with the same Spring Boot
+encryption configuration and placeholder behavior as the plugin:
+
+```bash
+java -jar jasypt-cli-6.1.1-exec.jar encrypt \
+  --file ./config/application.properties \
+  --password "the password"
+```
+
+The CLI supports `encrypt`, `decrypt`, `encrypt-value`, `decrypt-value`, `reencrypt`, and `upgrade`. File encryption
+updates the file in place; file decryption prints the decrypted content without changing the file. Use `--config` to
+load a Spring configuration location, `--algorithm` and `--password` for direct encryptor settings, and `--encoding`
+for a non-UTF-8 file.
+Run `java -jar jasypt-cli-6.1.1-exec.jar --help` for the complete option list. The password may be supplied through a
+configuration file instead of the command line.
+
+### Gradle Plugin
+
+The `jasypt-gradle-plugin` provides Gradle equivalents for the standalone CLI and Maven plugin:
+
+```groovy
+pluginManagement {
+    repositories {
+        mavenCentral()
+    }
+}
+
+plugins {
+    id 'com.github.ulisesbocchio.jasypt' version '6.1.1'
+}
+
+jasypt {
+    password = providers.environmentVariable('JASYPT_ENCRYPTOR_PASSWORD')
+    file = layout.projectDirectory.file('src/main/resources/application.properties')
+}
+```
+
+It registers `jasyptEncrypt`, `jasyptDecrypt`, `jasyptEncryptValue`, `jasyptDecryptValue`, `jasyptReencrypt`, and
+`jasyptUpgrade`. See the [Gradle plugin README](jasypt-gradle-plugin/README.md) for the full configuration and
+legacy `buildscript` application form.
 
 ### Encryption
 

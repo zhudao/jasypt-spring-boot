@@ -24,11 +24,36 @@ Add the plugin to your `pom.xml`:
     <plugin>
       <groupId>com.github.ulisesbocchio</groupId>
       <artifactId>jasypt-maven-plugin</artifactId>
-      <version>6.0.0</version>
+      <version>6.1.1</version>
     </plugin>
   </plugins>
 </build>
 ```
+
+## Standalone CLI
+
+The `jasypt-cli` module provides an executable `-exec` jar for environments where Maven is not available. Build it from
+the repository with:
+
+```bash
+mvn -pl jasypt-cli -am package
+```
+
+Then run the same file and value operations without a Maven project:
+
+```bash
+java -jar jasypt-cli-6.1.1-exec.jar encrypt \
+  --file ./config/application.properties \
+  --password "mypassword"
+java -jar jasypt-cli-6.1.1-exec.jar decrypt-value \
+  --password "mypassword" \
+  --value "ENC(encrypted_value)"
+```
+
+The CLI supports `encrypt`, `decrypt`, `encrypt-value`, `decrypt-value`, `reencrypt`, and `upgrade`. `encrypt` modifies
+the selected file only when its contents change; `decrypt` prints the result and leaves the file untouched. Use
+`--config` to load Spring configuration, or pass `--password` and other supported encryptor settings directly. The
+full option list is available with `java -jar jasypt-cli-6.1.1-exec.jar --help`.
 
 ## Configuration
 
