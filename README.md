@@ -441,6 +441,43 @@ jasypt:
       suffix: "]"
 ```
 
+### Decrypting Encrypted Fragments Inside Larger Values
+
+By default, `jasypt-spring-boot` decrypts a property only when its entire trimmed value is wrapped with the configured
+prefix and suffix (for example, `ENC(...)`). Some integrations—such as Redisson's `spring.redis.redisson.config`—accept
+an embedded YAML, JSON, or connection string as a single property value. To decrypt one or more encrypted fragments
+embedded inside larger single-line or multi-line property values while preserving surrounding text and line breaks,
+opt in with:
+
+```YAML
+jasypt:
+  encryptor:
+    property:
+      decrypt-embedded: true
+
+spring:
+  redis:
+    redisson:
+      config: |
+        singleServerConfig:
+          address: redis://localhost:6379
+          password: ENC(<ciphertext>)
+```
+
+Behavior and constraints when `jasypt.encryptor.property.decrypt-embedded=true`:
+
+* Whole-value properties (`ENC(...)`) continue to decrypt as before.
+* Each fragment starts at the configured `prefix` and ends at the first matching `suffix`, supporting multiple fragments
+  within a single-line or multi-line value.
+* Requires the default delimiter-based detector (`DefaultPropertyDetector`) with a non-empty `prefix` and a non-empty
+  `suffix`. Enabling `decrypt-embedded` with a custom `EncryptablePropertyDetector` bean or an empty `prefix`/`suffix`
+  fails with an `IllegalStateException`.
+* Unterminated fragments (missing closing suffix), empty fragments (`ENC()`), or fragments that fail decryption throw a
+  `DecryptionException` rather than silently returning ciphertext.
+* If an application also has properties containing literal text that resembles `ENC(...)`, either exclude those property
+  names with [Using Filters](#using-filters) (keeping the default `(?i)^jasypt[._]encryptor[._].*` exclusion) or choose
+  custom `prefix`/`suffix` delimiters that do not collide with literal text.
+
 ### Provide a Custom `EncryptablePropertyResolver`
 
 You can override the default implementation by providing a Bean of type `EncryptablePropertyResolver` with name `encryptablePropertyResolver` or if you wanna provide
@@ -664,20 +701,42 @@ In general, it is recommended to just rely on the secure default configuration.
 ### Standalone CLI
 
 For environments without Maven, the `jasypt-cli` module produces an executable `-exec` jar with the same Spring Boot
-encryption configuration and placeholder behavior as the plugin:
+encryption configuration and placeholder behavior as the plugin. The following example uses the 6.1.4-SNAPSHOT build;
+before modifying a file, check that your installed CLI's `--help` lists `--password-env`:
 
 ```bash
-java -jar jasypt-cli-6.1.1-exec.jar encrypt \
+java -jar jasypt-cli-6.1.4-SNAPSHOT-exec.jar --help
+java -jar jasypt-cli-6.1.4-SNAPSHOT-exec.jar encrypt \
   --file ./config/application.properties \
-  --password "the password"
+  --password-env JASYPT_ENCRYPTOR_PASSWORD
 ```
 
 The CLI supports `encrypt`, `decrypt`, `encrypt-value`, `decrypt-value`, `reencrypt`, and `upgrade`. File encryption
 updates the file in place; file decryption prints the decrypted content without changing the file. Use `--config` to
 load a Spring configuration location, `--algorithm` and `--password` for direct encryptor settings, and `--encoding`
-for a non-UTF-8 file.
-Run `java -jar jasypt-cli-6.1.1-exec.jar --help` for the complete option list. The password may be supplied through a
-configuration file instead of the command line.
+for a non-UTF-8 file. For a password that is not exposed in the process command line, set it through a protected
+environment or secret manager and name that variable with `--password-env`. `reencrypt` also accepts
+`--old-password-env` for its previous password. Each environment-variable option is mutually exclusive with its
+matching legacy password option (`--password` or `--old-password`); those existing options remain supported.
+An explicitly selected `--password-env` or `--password` value takes precedence over Spring configuration, system
+properties, and other environment variables. Spring placeholders in legacy `--password` values are resolved against the
+loaded configuration before the override is applied; unresolved placeholders are rejected.
+Environment variables can still be inherited or inspected according to the operating system's process controls.
+
+`encrypt` encrypts only `DEC(...)` values; it does not re-encrypt existing `ENC(...)` values. Before an in-place
+operation, ensure the selected password and settings match both the existing ciphertext and the receiving application.
+Otherwise the file can contain values requiring different passwords. For a password rotation, back up the file and use
+`reencrypt` with the effective old password and settings, then verify the result with the receiving application.
+
+**Important:** `--password-env` and `--old-password-env` use the environment value literally, including `${...}`.
+An ordinary Spring application may resolve `${...}` in its environment-supplied password while binding configuration,
+so its effective password can differ and it may be unable to decrypt CLI ciphertext. Avoid placeholder syntax in
+these passwords, or verify interoperability with the actual application before modifying files. Keep a backup before
+using an in-place operation. For `reencrypt`, `--old-password-env` must contain the **effective password used to
+create the existing ciphertext**, which may be the expanded value rather than the original environment string.
+
+Run the CLI with `--help` for the complete option list. A configuration file can also provide
+the current password.
 
 ### Gradle Plugin
 
@@ -1275,6 +1334,7 @@ All properties of the library, as bound by `JasyptEncryptorConfigurationProperti
 | `jasypt.encryptor.bean` | `jasyptStringEncryptor` | Name of a [custom `StringEncryptor` bean](#customEncryptor) |
 | `jasypt.encryptor.property.prefix` | `ENC(` | Prefix of an encrypted value |
 | `jasypt.encryptor.property.suffix` | `)` | Suffix of an encrypted value |
+| `jasypt.encryptor.property.decrypt-embedded` | `false` | Decrypt prefix/suffix encrypted fragments embedded inside larger single-line or multi-line property values |
 | `jasypt.encryptor.property.detector-bean` | `encryptablePropertyDetector` | Name of a custom `EncryptablePropertyDetector` bean |
 | `jasypt.encryptor.property.resolver-bean` | `encryptablePropertyResolver` | Name of a custom `EncryptablePropertyResolver` bean |
 | `jasypt.encryptor.property.filter-bean` | `encryptablePropertyFilter` | Name of a custom `EncryptablePropertyFilter` bean |
