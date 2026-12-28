@@ -477,6 +477,23 @@ Behavior and constraints when `jasypt.encryptor.property.decrypt-embedded=true`:
 * If an application also has properties containing literal text that resembles `ENC(...)`, either exclude those property
   names with [Using Filters](#using-filters) (keeping the default `(?i)^jasypt[._]encryptor[._].*` exclusion) or choose
   custom `prefix`/`suffix` delimiters that do not collide with literal text.
+* Filter exclusions (`jasypt.encryptor.property.filter.*` or a custom `EncryptablePropertyFilter`) are also respected
+  when another property references an excluded property via `${...}` placeholders (for example `${excluded.note}` or
+  `${excluded.note:ENC(...)}`). Note that `jasypt.encryptor.skip-property-sources` bypasses property-source wrapping
+  entirely, so properties from skipped sources are indistinguishable from unwrapped sources when referenced by placeholder;
+  prefer `jasypt.encryptor.property.filter.exclude-sources` or `exclude-names` when you want exclusions enforced across
+  placeholder references.
+* Spring placeholder syntax inside values (`${key:default}`, nested braces such as JSON defaults `${k:{"p":"ENC(...)"}}`,
+  custom `}` suffixes like `${k:ENC{...}}`, escaped prefixes `\${...}`, and escaped separators `\:` in keys) follows
+  Spring's placeholder parsing rules, with a maximum placeholder nesting depth of 32 for expressions containing encrypted
+  fragments.
+* To prevent second-order placeholder expansion or injection when a decrypted secret itself contains `${...}`, embedded
+  mode escapes complete `${...}` tokens in decrypted output using Spring's default placeholder escape character (`\`,
+  controlled by `spring.placeholder.escapeCharacter.default`). Standard Spring lookups (`Environment.getProperty`,
+  `@Value`, and `@ConfigurationProperties`) unescape these back to the exact literal secret while still resolving
+  placeholders outside `ENC(...)`. Direct callers that bypass Spring's placeholder resolution (such as reading a wrapped
+  `PropertySource` or `DefaultPropertyResolver` directly) will observe the escaped `\${...}` form; if Spring placeholder
+  escaping is disabled (`spring.placeholder.escapeCharacter.default=`), decrypted plaintext is returned unescaped.
 
 ### Provide a Custom `EncryptablePropertyResolver`
 
@@ -1323,14 +1340,18 @@ All properties of the library, as bound by `JasyptEncryptorConfigurationProperti
 | `jasypt.encryptor.public-key-string` | - | Public key for asymmetric encryption |
 | `jasypt.encryptor.public-key-location` | - | Location of the public key, as a Spring resource |
 | `jasypt.encryptor.public-key-format` | `DER` | `DER` or `PEM` |
-| `jasypt.encryptor.asymmetric-algorithm` | `RSA` | JCA cipher transformation for asymmetric encryption |
+| `jasypt.encryptor.asymmetric-algorithm` | `RSA` | JCA cipher transformation for asymmetric encryption (recommended opt-in hardening: `RSA/ECB/OAEPWithSHA-256AndMGF1Padding`) |
 | `jasypt.encryptor.asymmetric-hybrid` | `false` | Use versioned RSA-wrapped AES-GCM encryption for long values |
+| `jasypt.encryptor.asymmetric-strict-hybrid` | `false` | Opt-in: reject raw-RSA payloads when hybrid mode is enabled (and hybrid envelopes when disabled) |
+| `jasypt.encryptor.asymmetric-hybrid-authenticated` | `false` | Opt-in: write v2 hybrid envelopes with AES-256 DEK and GCM AAD over the header and wrapped key |
+| `jasypt.encryptor.asymmetric-min-key-bits` | `0` | Opt-in: minimum RSA modulus size in bits (for example `2048`) |
 | `jasypt.encryptor.gcm-secret-key-string` | - | Base64 key for [AES 256-GCM](#aes-256-gcm-encryption) |
 | `jasypt.encryptor.gcm-secret-key-location` | - | Location of the base64 key, as a Spring resource |
 | `jasypt.encryptor.gcm-secret-key-password` | - | Password to derive the AES 256-GCM key from |
 | `jasypt.encryptor.gcm-secret-key-salt` | - | Base64 salt used with `gcm-secret-key-password` |
 | `jasypt.encryptor.gcm-secret-key-algorithm` | `PBKDF2WithHmacSHA256` | Algorithm used with `gcm-secret-key-password` |
 | `jasypt.encryptor.gcm-legacy-decryption` | `false` | Temporarily allow pre-6.0 password-based AES-GCM values during migration |
+| `jasypt.encryptor.gcm-max-decryption-iterations` | `1000000` | Maximum PBKDF2 iteration count accepted from a password-based AES-GCM ciphertext header |
 | `jasypt.encryptor.bean` | `jasyptStringEncryptor` | Name of a [custom `StringEncryptor` bean](#customEncryptor) |
 | `jasypt.encryptor.property.prefix` | `ENC(` | Prefix of an encrypted value |
 | `jasypt.encryptor.property.suffix` | `)` | Suffix of an encrypted value |
