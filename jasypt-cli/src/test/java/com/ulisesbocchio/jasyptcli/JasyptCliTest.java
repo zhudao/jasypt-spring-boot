@@ -2,6 +2,8 @@ package com.ulisesbocchio.jasyptcli;
 
 import com.ulisesbocchio.jasyptmavenplugin.mojo.Application;
 import com.ulisesbocchio.jasyptspringboot.configuration.StringEncryptorBuilder;
+import com.ulisesbocchio.jasyptspringboot.encryptor.SimpleAsymmetricConfig;
+import com.ulisesbocchio.jasyptspringboot.encryptor.SimpleAsymmetricStringEncryptor;
 import com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMConfig;
 import com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMStringEncryptor;
 import com.ulisesbocchio.jasyptspringboot.properties.JasyptEncryptorConfigurationProperties;
@@ -592,8 +594,192 @@ class JasyptCliTest {
 
             assertThat(exitCode).isZero();
             assertThat(output.toString(StandardCharsets.UTF_8))
-                    .startsWith("Usage: java -jar jasypt-cli.jar");
+                    .startsWith("Usage: jasypt <command> [options]");
         }
+    }
+
+    @Test
+    void printsVersionWhenVersionOptionIsPassed() {
+        for (String versionOption : new String[]{"-V", "--version"}) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            int exitCode = JasyptCli.run(new String[]{versionOption}, new PrintStream(output), System.err);
+
+            assertThat(exitCode).isZero();
+            assertThat(output.toString(StandardCharsets.UTF_8).trim())
+                    .startsWith("jasypt ")
+                    .doesNotContain("${");
+        }
+    }
+
+    @Test
+    void encryptsAndDecryptsWithDirectGcmKeyLocationAndStringFlags() throws Exception {
+        byte[] rawKey = new byte[32];
+        new java.security.SecureRandom().nextBytes(rawKey);
+        String keyB64 = java.util.Base64.getEncoder().encodeToString(rawKey);
+        Path keyFile = tempDir.resolve("secret_key.b64");
+        Files.writeString(keyFile, keyB64, StandardCharsets.UTF_8);
+
+        ByteArrayOutputStream encryptedOut = new ByteArrayOutputStream();
+        ByteArrayOutputStream error = new ByteArrayOutputStream();
+        int encExit = run(new String[]{
+                "encrypt-value",
+                "--gcm-secret-key-location", keyFile.toUri().toString(),
+                "--value", "gcm-key-secret"
+        }, encryptedOut, error, Map.of());
+        assertThat(encExit).isZero();
+        assertThat(error.toString(StandardCharsets.UTF_8)).isEmpty();
+        String encrypted = encryptedOut.toString(StandardCharsets.UTF_8).trim();
+        assertThat(encrypted).startsWith("ENC(").endsWith(")");
+
+        ByteArrayOutputStream decryptedOut = new ByteArrayOutputStream();
+        int decExit = run(new String[]{
+                "decrypt-value",
+                "--gcm-secret-key-string", keyB64,
+                "--value", encrypted
+        }, decryptedOut, error, Map.of());
+        assertThat(decExit).isZero();
+        assertThat(decryptedOut.toString(StandardCharsets.UTF_8).trim()).isEqualTo("gcm-key-secret");
+    }
+
+    @Test
+    void encryptsAndDecryptsWithDirectGcmPasswordEnvLiterallyAndRejectsConflicts() {
+        String gcmPassword = "gcm-${missing:literal}-pass";
+        ByteArrayOutputStream encryptedOut = new ByteArrayOutputStream();
+        ByteArrayOutputStream error = new ByteArrayOutputStream();
+        int encExit = run(new String[]{
+                "encrypt-value",
+                "--gcm-secret-key-password-env", "GCM_PASS",
+                "--value", "gcm-pass-secret"
+        }, encryptedOut, error, Map.of("GCM_PASS", gcmPassword));
+        assertThat(encExit).isZero();
+        assertThat(error.toString(StandardCharsets.UTF_8)).isEmpty();
+        String encrypted = encryptedOut.toString(StandardCharsets.UTF_8).trim();
+        assertThat(encrypted).startsWith("ENC(").endsWith(")");
+
+        ByteArrayOutputStream decryptedOut = new ByteArrayOutputStream();
+        int decExit = run(new String[]{
+                "decrypt-value",
+                "--gcm-secret-key-password-env", "GCM_PASS",
+                "--value", encrypted
+        }, decryptedOut, error, Map.of("GCM_PASS", gcmPassword));
+        assertThat(decExit).isZero();
+        assertThat(decryptedOut.toString(StandardCharsets.UTF_8).trim()).isEqualTo("gcm-pass-secret");
+
+        ByteArrayOutputStream conflictErr = new ByteArrayOutputStream();
+        int conflictExit = run(new String[]{
+                "encrypt-value",
+                "--gcm-secret-key-password", "inline-gcm-secret",
+                "--gcm-secret-key-password-env", "GCM_PASS",
+                "--value", "plain"
+        }, new ByteArrayOutputStream(), conflictErr, Map.of("GCM_PASS", "env-gcm-secret"));
+        assertThat(conflictExit).isEqualTo(2);
+        assertThat(conflictErr.toString(StandardCharsets.UTF_8))
+                .contains("--gcm-secret-key-password and --gcm-secret-key-password-env cannot be used together")
+                .doesNotContain("inline-gcm-secret", "env-gcm-secret");
+    }
+
+    @Test
+    void encryptsAndDecryptsWithDirectAsymmetricPemAndHardenedHybridFlags() throws Exception {
+        java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        java.security.KeyPair keyPair = generator.generateKeyPair();
+        String pubPem = "-----BEGIN PUBLIC KEY-----\n"
+                + java.util.Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.UTF_8)).encodeToString(keyPair.getPublic().getEncoded())
+                + "\n-----END PUBLIC KEY-----\n";
+        String privPem = "-----BEGIN PRIVATE KEY-----\n"
+                + java.util.Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.UTF_8)).encodeToString(keyPair.getPrivate().getEncoded())
+                + "\n-----END PRIVATE KEY-----\n";
+        Path pubFile = tempDir.resolve("public_key.pem");
+        Path privFile = tempDir.resolve("private_key.pem");
+        Files.writeString(pubFile, pubPem, StandardCharsets.UTF_8);
+        Files.writeString(privFile, privPem, StandardCharsets.UTF_8);
+
+        ByteArrayOutputStream encryptedOut = new ByteArrayOutputStream();
+        ByteArrayOutputStream error = new ByteArrayOutputStream();
+        int encExit = run(new String[]{
+                "encrypt-value",
+                "--public-key-location", pubFile.toUri().toString(),
+                "--public-key-format", "PEM",
+                "--asymmetric-algorithm", "RSA/ECB/OAEPWithSHA-256AndMGF1Padding",
+                "--asymmetric-hybrid", "true",
+                "--asymmetric-hybrid-authenticated", "true",
+                "--value", "rsa-hardened-secret"
+        }, encryptedOut, error, Map.of());
+        assertThat(encExit).isZero();
+        assertThat(error.toString(StandardCharsets.UTF_8)).isEmpty();
+        String encrypted = encryptedOut.toString(StandardCharsets.UTF_8).trim();
+        assertThat(encrypted).startsWith("ENC(").endsWith(")");
+
+        ByteArrayOutputStream decryptedOut = new ByteArrayOutputStream();
+        int decExit = run(new String[]{
+                "decrypt-value",
+                "--private-key-location", privFile.toUri().toString(),
+                "--private-key-format", "PEM",
+                "--asymmetric-algorithm", "RSA/ECB/OAEPWithSHA-256AndMGF1Padding",
+                "--asymmetric-hybrid", "true",
+                "--asymmetric-strict-hybrid", "true",
+                "--asymmetric-hybrid-authenticated", "true",
+                "--asymmetric-min-key-bits", "2048",
+                "--value", encrypted
+        }, decryptedOut, error, Map.of());
+        assertThat(decExit).isZero();
+        assertThat(decryptedOut.toString(StandardCharsets.UTF_8).trim()).isEqualTo("rsa-hardened-secret");
+
+        ByteArrayOutputStream badFmtErr = new ByteArrayOutputStream();
+        int badFmtExit = run(new String[]{
+                "encrypt-value",
+                "--public-key-location", pubFile.toUri().toString(),
+                "--public-key-format", "BOGUS",
+                "--value", "plain"
+        }, new ByteArrayOutputStream(), badFmtErr, Map.of());
+        assertThat(badFmtExit).isEqualTo(2);
+        assertThat(badFmtErr.toString(StandardCharsets.UTF_8)).contains("--public-key-format must be DER or PEM");
+
+        ByteArrayOutputStream badBoolErr = new ByteArrayOutputStream();
+        int badBoolExit = run(new String[]{
+                "encrypt-value",
+                "--public-key-location", pubFile.toUri().toString(),
+                "--asymmetric-hybrid", "tru",
+                "--value", "plain"
+        }, new ByteArrayOutputStream(), badBoolErr, Map.of());
+        assertThat(badBoolExit).isEqualTo(2);
+        assertThat(badBoolErr.toString(StandardCharsets.UTF_8)).contains("--asymmetric-hybrid must be true or false");
+
+        ByteArrayOutputStream badIntErr = new ByteArrayOutputStream();
+        int badIntExit = run(new String[]{
+                "encrypt-value",
+                "--public-key-location", pubFile.toUri().toString(),
+                "--asymmetric-min-key-bits", "2048x",
+                "--value", "plain"
+        }, new ByteArrayOutputStream(), badIntErr, Map.of());
+        assertThat(badIntExit).isEqualTo(2);
+        assertThat(badIntErr.toString(StandardCharsets.UTF_8)).contains("--asymmetric-min-key-bits must be an integer");
+    }
+
+    @Test
+    void encryptsAndDecryptsWithPasswordAes256GcmAlgorithmFlag() {
+        ByteArrayOutputStream encryptedOut = new ByteArrayOutputStream();
+        ByteArrayOutputStream error = new ByteArrayOutputStream();
+        int encExit = run(new String[]{
+                "encrypt-value",
+                "--password-env", "APP_PASS",
+                "--algorithm", "AES-256-GCM",
+                "--value", "opt-in-gcm-secret"
+        }, encryptedOut, error, Map.of("APP_PASS", "my-app-pass"));
+        assertThat(encExit).isZero();
+        assertThat(error.toString(StandardCharsets.UTF_8)).isEmpty();
+        String encrypted = encryptedOut.toString(StandardCharsets.UTF_8).trim();
+        assertThat(encrypted).startsWith("ENC(SlNCA").endsWith(")");
+
+        ByteArrayOutputStream decryptedOut = new ByteArrayOutputStream();
+        int decExit = run(new String[]{
+                "decrypt-value",
+                "--password-env", "APP_PASS",
+                "--algorithm", "AES-256-GCM",
+                "--value", encrypted
+        }, decryptedOut, error, Map.of("APP_PASS", "my-app-pass"));
+        assertThat(decExit).isZero();
+        assertThat(decryptedOut.toString(StandardCharsets.UTF_8).trim()).isEqualTo("opt-in-gcm-secret");
     }
 
     @Test
@@ -670,6 +856,113 @@ class JasyptCliTest {
         ByteArrayOutputStream encrypted = new ByteArrayOutputStream();
         encrypted.writeBytes(Files.readString(file).substring("secret=".length()).trim().getBytes(StandardCharsets.UTF_8));
         assertThat(decryptWithPassword(encrypted, "new-pbe-password")).isEqualTo("migrated-value");
+    }
+
+    @Test
+    void reencryptsAndUpgradesVersion6RawRsaToHardenedOaepHybrid() throws Exception {
+        java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        java.security.KeyPair keyPair = generator.generateKeyPair();
+        String pubB64 = java.util.Base64.getEncoder().encodeToString(keyPair.getPublic().getEncoded());
+        String privB64 = java.util.Base64.getEncoder().encodeToString(keyPair.getPrivate().getEncoded());
+
+        SimpleAsymmetricConfig v6Config = new SimpleAsymmetricConfig();
+        v6Config.setPublicKey(pubB64);
+        v6Config.setPrivateKey(privB64);
+        String v6Ciphertext = new SimpleAsymmetricStringEncryptor(v6Config).encrypt("cli-rsa-secret");
+
+        Path config = tempDir.resolve("asymmetric-hardened.properties");
+        Files.writeString(config,
+                "jasypt.encryptor.public-key-string=" + pubB64 + "\n"
+                        + "jasypt.encryptor.private-key-string=" + privB64 + "\n"
+                        + "jasypt.encryptor.asymmetric-algorithm=RSA/ECB/OAEPWithSHA-256AndMGF1Padding\n"
+                        + "jasypt.encryptor.asymmetric-hybrid=true\n"
+                        + "jasypt.encryptor.asymmetric-strict-hybrid=true\n"
+                        + "jasypt.encryptor.asymmetric-hybrid-authenticated=true\n"
+                        + "jasypt.encryptor.asymmetric-min-key-bits=2048\n",
+                StandardCharsets.UTF_8);
+
+        Path reencryptFile = tempDir.resolve("rsa-reencrypt.properties");
+        Files.writeString(reencryptFile, "secret=ENC(" + v6Ciphertext + ")\n", StandardCharsets.UTF_8);
+        ByteArrayOutputStream error = new ByteArrayOutputStream();
+        int reencryptExit = run(new String[]{
+                "reencrypt",
+                "--config", config.toUri().toString(),
+                "--old-private-key-string", privB64,
+                "--old-asymmetric-algorithm", "RSA",
+                "--old-asymmetric-hybrid", "false",
+                "--old-asymmetric-strict-hybrid", "false",
+                "--old-asymmetric-min-key-bits", "2048",
+                "--file", reencryptFile.toString()
+        }, new ByteArrayOutputStream(), error, Map.of());
+        assertThat(reencryptExit).isZero();
+        assertThat(error.toString(StandardCharsets.UTF_8)).isEmpty();
+
+        Path upgradeFile = tempDir.resolve("rsa-upgrade.properties");
+        Files.writeString(upgradeFile, "secret=ENC(" + v6Ciphertext + ")\n", StandardCharsets.UTF_8);
+        int upgradeExit = run(new String[]{
+                "upgrade",
+                "--old-major-version", "6",
+                "--config", config.toUri().toString(),
+                "--file", upgradeFile.toString()
+        }, new ByteArrayOutputStream(), error, Map.of());
+        assertThat(upgradeExit).isZero();
+        assertThat(error.toString(StandardCharsets.UTF_8)).isEmpty();
+
+        SimpleAsymmetricConfig hardened = new SimpleAsymmetricConfig();
+        hardened.setPrivateKey(privB64);
+        hardened.setAlgorithm("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+        hardened.setHybrid(true);
+        hardened.setStrictHybrid(true);
+        hardened.setHybridAuthenticatedEnvelope(true);
+        hardened.setMinKeyBits(2048);
+        SimpleAsymmetricStringEncryptor reader = new SimpleAsymmetricStringEncryptor(hardened);
+
+        for (Path out : new Path[]{reencryptFile, upgradeFile}) {
+            String value = Files.readString(out).replace("secret=ENC(", "").replace(")", "").trim();
+            assertThat(java.util.Base64.getDecoder().decode(value))
+                    .startsWith("JASYPT-HYBRID-GCM2\0".getBytes(StandardCharsets.UTF_8));
+            assertThat(reader.decrypt(value)).isEqualTo("cli-rsa-secret");
+        }
+    }
+
+    @Test
+    void upgradeVersion2PbeIgnoresUnresolvedUnusedAsymmetricProperty() throws Exception {
+        Path config = tempDir.resolve("v2-pbe-with-unused-key.properties");
+        Files.writeString(config,
+                "jasypt.encryptor.password=v2-pbe-pass\n"
+                        + "jasypt.encryptor.private-key-string=${UNSET_UNUSED_KEY}\n",
+                StandardCharsets.UTF_8);
+
+        org.jasypt.encryption.pbe.PooledPBEStringEncryptor v2 = new org.jasypt.encryption.pbe.PooledPBEStringEncryptor();
+        org.jasypt.encryption.pbe.config.SimpleStringPBEConfig v2Cfg = new org.jasypt.encryption.pbe.config.SimpleStringPBEConfig();
+        v2Cfg.setPassword("v2-pbe-pass");
+        v2Cfg.setAlgorithm("PBEWithMD5AndDES");
+        v2Cfg.setKeyObtentionIterations(1000);
+        v2Cfg.setPoolSize(1);
+        v2Cfg.setSaltGeneratorClassName("org.jasypt.salt.RandomSaltGenerator");
+        v2Cfg.setIvGeneratorClassName("org.jasypt.iv.NoIvGenerator");
+        v2Cfg.setStringOutputType("base64");
+        v2.setConfig(v2Cfg);
+
+        Path target = tempDir.resolve("v2-pbe.properties");
+        Files.writeString(target, "secret=ENC(" + v2.encrypt("v2-secret") + ")\n", StandardCharsets.UTF_8);
+
+        ByteArrayOutputStream error = new ByteArrayOutputStream();
+        int exit = run(new String[]{
+                "upgrade",
+                "--old-major-version", "2",
+                "--config", config.toUri().toString(),
+                "--file", target.toString()
+        }, new ByteArrayOutputStream(), error, Map.of());
+
+        assertThat(exit).isZero();
+        assertThat(error.toString(StandardCharsets.UTF_8)).isEmpty();
+        String migrated = Files.readString(target).replace("secret=ENC(", "").replace(")", "").trim();
+        JasyptEncryptorConfigurationProperties current = new JasyptEncryptorConfigurationProperties();
+        current.setPassword("v2-pbe-pass");
+        assertThat(new StringEncryptorBuilder(current, "jasypt.cli.test").build().decrypt(migrated))
+                .isEqualTo("v2-secret");
     }
 
     private static int run(String[] args, ByteArrayOutputStream output, ByteArrayOutputStream error,

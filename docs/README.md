@@ -1,0 +1,64 @@
+# Documentation Index
+
+Documentation is organized by **what you are trying to do** (following [Diátaxis](https://diataxis.fr/)):
+
+---
+
+## Tutorials *(Learn by doing — one clear path)*
+
+- [Your First Encrypted Spring Boot App](tutorials/first-encrypted-app.md) — 5-minute end-to-end walkthrough from installing the CLI to writing a passing `@SpringBootTest`.
+
+---
+
+## How-To Guides *(Small, self-contained recipes)*
+
+### CLI & Encryption Tooling
+- [Install the `jasypt` CLI](how-to/install-cli.md) — Homebrew (`brew install ulisesbocchio/tap/jasypt`), `install.sh` with automatic SHA-256 verification, direct GitHub Releases / Maven Central download, and JBang.
+- [Encrypt Files, Rotate Keys & Load Properties](how-to/encrypt-files-and-rotate-keys.md) — In-place file encryption (`DEC(...)` → `ENC(...)`), `reencrypt` key rotation, `base64:` values containing `)`, and Maven `jasypt:load`.
+
+### Encryption Modes *(Key Setup → Encrypt → Configure → Retrieve & Decrypt)*
+- [Encrypt with AES-256-GCM (256-Bit Key)](how-to/encrypt-with-aes-gcm-key.md) — **Recommended** for production & CI/CD.
+- [Encrypt with AES-256-GCM (Password)](how-to/encrypt-with-aes-gcm-password.md) — Authenticated encryption from a passphrase (`gcm-secret-key-password` and `6.2+` opt-in `password` + `AES-256-GCM`).
+- [Encrypt with Asymmetric RSA & Hybrid Keys (PEM / DER)](how-to/encrypt-with-asymmetric-rsa.md) — Public-key encryption in dev/CI, private-key decryption in production.
+- [Encrypt with Password-Based Encryption (PBE)](how-to/encrypt-with-pbe-password.md) — Classic Jasypt password mode (`PBEWITHHMACSHA512ANDAES_256`).
+
+### Spring Boot Integration & Customization
+- [Choose an Integration Mode](how-to/integration-modes.md) — Starter vs `@EnableEncryptableProperties` vs `@EncryptablePropertySource` vs `StandardEncryptableEnvironment`.
+- [Register a Custom `StringEncryptor`](how-to/custom-encryptor.md) — Zero-Spring crypto SPI (`6.2+`), legacy `org.jasypt`, and early-lifecycle rules.
+- [Custom Delimiters, Embedded YAML (`decrypt-embedded`), Detector & Resolver](how-to/custom-delimiters-and-resolvers.md) — Custom prefix/suffix, Redisson multi-line YAML fragments, and custom SPI beans.
+- [Filter Properties, Skip Sources, Proxy Mode & `early=true`](how-to/filtering-and-proxy-mode.md) — Controlling which properties and sources get decrypted.
+- [Spring Cloud & Kubernetes Runtime Refresh](how-to/spring-cloud-and-kubernetes-refresh.md) — `/actuator/refresh`, `@RefreshScope`, Spring Cloud Config, and Kubernetes ConfigMaps.
+- [Logging System Reset & GraalVM Native Image](how-to/logging-and-native-image.md) — `reset-logging-system`, JUL/Liquibase bridges, AOT hints, and JCA providers.
+
+---
+
+## Reference *(Objective lookup tables)*
+
+- [Configuration Properties Reference](reference/configuration-properties.md) — Every `jasypt.encryptor.*` property, default value, and key-precedence rule.
+- [CLI Flags, Maven Goals & Gradle Tasks](reference/cli-and-plugin-commands.md) — Complete flag, goal, and DSL reference.
+
+---
+
+## Migration & Upgrading
+
+- [Preparing for `7.0.0` (Starting in `6.2+`)](migration/preparing-for-7.0.md) — Crypto SPI, hardened RSA defaults, dual-read PBE→GCM zero-downtime rollout, generator renames, and deprecations.
+- [Upgrading to `6.x` (From `5.x` or `4.x`)](migration/upgrading-to-6.x.md) — Handling `CVE-2026-9370` iteration changes and Spring Boot 4 migration.
+
+---
+
+## Explanation *(Background & design)*
+
+- [Architecture & Security Tradeoffs](explanation/architecture-and-security.md) — How property-source decoration works, caching, `jasypt-spring-boot-crypto`, and mode security tradeoffs.
+
+---
+
+## Module READMEs
+
+- [`jasypt-cli`](../jasypt-cli/README.md) — Standalone command-line tool
+- [`jasypt-maven-plugin`](../jasypt-maven-plugin/README.md) — Maven plugin goals & `jasypt:load`
+- [`jasypt-gradle-plugin`](../jasypt-gradle-plugin/README.md) — Gradle plugin DSL & tasks
+- [`jasypt-spring-boot-crypto`](../jasypt-spring-boot-crypto/README.md) — Standalone zero-Spring Java crypto library
+
+---
+
+[← Back to Project README](../README.md)

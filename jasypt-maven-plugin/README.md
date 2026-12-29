@@ -24,7 +24,7 @@ Add the plugin to your `pom.xml`:
     <plugin>
       <groupId>com.github.ulisesbocchio</groupId>
       <artifactId>jasypt-maven-plugin</artifactId>
-      <version>6.1.1</version>
+      <version>6.2.1</version>
     </plugin>
   </plugins>
 </build>
@@ -32,22 +32,15 @@ Add the plugin to your `pom.xml`:
 
 ## Standalone CLI
 
-The `jasypt-cli` module provides an executable `-exec` jar for environments where Maven is not available. Build it from
-the repository with:
+For non-Maven environments, install the standalone `jasypt` CLI via Homebrew (`brew install ulisesbocchio/tap/jasypt`) or `scripts/install.sh` (with automatic SHA-256 verification) — see [Install the `jasypt` CLI](../docs/how-to/install-cli.md) and [`jasypt-cli/README.md`](../jasypt-cli/README.md).
 
 ```bash
-mvn -pl jasypt-cli -am package
-```
-
-Then run the same file and value operations without a Maven project. These examples use the 6.1.4-SNAPSHOT build.
-Before modifying a file, check that your installed CLI's `--help` lists `--password-env`:
-
-```bash
-java -jar jasypt-cli-6.1.4-SNAPSHOT-exec.jar --help
-java -jar jasypt-cli-6.1.4-SNAPSHOT-exec.jar encrypt \
+jasypt --version
+jasypt --help
+jasypt encrypt \
   --file ./config/application.properties \
   --password-env JASYPT_ENCRYPTOR_PASSWORD
-java -jar jasypt-cli-6.1.4-SNAPSHOT-exec.jar decrypt-value \
+jasypt decrypt-value \
   --password-env JASYPT_ENCRYPTOR_PASSWORD \
   --value "ENC(encrypted_value)"
 ```
@@ -112,7 +105,7 @@ not have to exist.
 
 The defaults are those of jasypt-spring-boot 6.0.0. To read values written with 5.0.x defaults, use the `upgrade`
 goal's `jasypt.plugin.old.major-version=5` setting. All properties are listed in the
-[Configuration properties reference](../README.md#configuration-properties-reference) of the main README.
+[Configuration properties reference](../docs/reference/configuration-properties.md).
 
 ### Asymmetric Encryption Properties
 
@@ -249,7 +242,11 @@ mvn jasypt:reencrypt -Djasypt.plugin.old.password="oldpassword" -Djasypt.encrypt
 - `private-key-string` - Old private key
 - `private-key-location` - Old private key location
 - `private-key-format` - Old key format (`DER` or `PEM`)
+- `asymmetric-algorithm` - Old asymmetric cipher transformation (e.g. `RSA`)
 - `asymmetric-hybrid` - Whether old asymmetric values used hybrid encryption
+- `asymmetric-strict-hybrid` - Whether old asymmetric decryption enforced strict hybrid matching
+- `asymmetric-hybrid-authenticated` - Whether old asymmetric encryption used v2 authenticated hybrid envelopes
+- `asymmetric-min-key-bits` - Old minimum RSA key modulus size in bits
 - `gcm-secret-key-string` - Old Base64 AES-GCM secret key
 - `gcm-secret-key-location` - Old AES-GCM secret key file location
 - `gcm-secret-key-password` - Old password for PBKDF2-derived AES-GCM key
@@ -272,10 +269,11 @@ mvn jasypt:upgrade -Djasypt.encryptor.password="mypassword"
 ```
 
 **Parameters:**
-- `jasypt.plugin.old.major-version` - Version to upgrade from: `5`, `4` or `3` (the default is `5`) for values encrypted
-  with the key derivation defaults of versions before 6.0, `2` for values encrypted with the 2.x defaults
+- `jasypt.plugin.old.major-version` - Version to upgrade from: `6` for upgrading 6.x raw-RSA defaults to opt-in hardened
+  asymmetric settings (OAEP + authenticated hybrid), `5`, `4` or `3` (the default is `5`) for values encrypted with the
+  key derivation defaults of versions before 6.0, `2` for values encrypted with the 2.x defaults
 
-See [Re-encrypt existing values](../README.md#re-encrypt-existing-values) for what the goal can and cannot convert.
+See [Upgrading to 6.x](../docs/migration/upgrading-to-6.x.md#important-upgrade-details--single-value-migration) for what the goal can and cannot convert.
 
 ### load
 
@@ -288,6 +286,7 @@ mvn jasypt:load flyway:migrate -Djasypt.encryptor.password="mypassword"
 **Parameters:**
 - `jasypt.plugin.path` - Properties file path (default: `file:src/main/resources/application.properties`)
 - `jasypt.plugin.keyPrefix` - Prefix to add to property names
+- `jasypt.plugin.encrypt.prefix` / `jasypt.plugin.encrypt.suffix` - Custom encrypted value delimiters (default: `ENC(` and `)`)
 
 **Example with Flyway:**
 ```bash
@@ -320,7 +319,10 @@ mvn jasypt:encrypt -Djasypt.plugin.encoding=ISO-8859-1 -Djasypt.encryptor.passwo
 ```
 
 If the file contains bytes that are not valid in that encoding, the goal fails and leaves the file untouched instead of
-writing it back garbled. `load` reads the file as a Java properties file (ISO-8859-1 with `\uXXXX` escapes), like Spring
+writing it back garbled. File-mutating goals (`encrypt`, `reencrypt`, `upgrade`) and the standalone CLI write through a
+sibling temporary file with strict charset encoding, refuse symbolic-link targets, attempt an atomic replace (falling
+back to a non-atomic replace when `ATOMIC_MOVE` is unsupported by the filesystem), and preserve POSIX file permissions
+on a best-effort basis. `load` reads the file as a Java properties file (ISO-8859-1 with `\uXXXX` escapes), like Spring
 Boot does.
 
 ## Spring Profiles

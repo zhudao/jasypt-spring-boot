@@ -1,6 +1,7 @@
 package com.ulisesbocchio.jasyptspringboot.properties;
 
 import com.ulisesbocchio.jasyptspringboot.EncryptablePropertyFilter;
+import com.ulisesbocchio.jasyptspringboot.configuration.EnvCopy;
 import com.ulisesbocchio.jasyptspringboot.encryptor.KeyDerivationDefaults;
 import com.ulisesbocchio.jasyptspringboot.encryptor.SimpleAsymmetricConfig;
 import com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMConfig;
@@ -39,14 +40,22 @@ import static java.util.Collections.singletonList;
 public class JasyptEncryptorConfigurationProperties {
 
     /**
-     * <p>bindConfigProps.</p>
+     * Binds {@code jasypt.encryptor.*} from the given environment.
+     * <p>
+     * Safe to call with the live application environment, including from a custom
+     * {@code jasyptStringEncryptor} bean while it is being created: binding runs against an
+     * unwrapped copy of the environment's property sources (see {@link EnvCopy}), so it never
+     * decrypts {@code ENC(...)} values and cannot recurse into the encryptor being created.
+     * Binding directly with {@code Binder.get(environment)} is not safe for that: Boot copies
+     * the whole system-environment map while binding, which decrypts every encrypted
+     * environment variable and can overflow the stack (issue #485).
      *
      * @param environment a {@link org.springframework.core.env.ConfigurableEnvironment} object
      * @return a {@link com.ulisesbocchio.jasyptspringboot.properties.JasyptEncryptorConfigurationProperties} object
      */
     public static JasyptEncryptorConfigurationProperties bindConfigProps(ConfigurableEnvironment environment) {
         final BindHandler handler = new IgnoreErrorsBindHandler(BindHandler.DEFAULT);
-        final Binder binder = Binder.get(environment);
+        final Binder binder = Binder.get(new EnvCopy(environment).get());
         final JasyptEncryptorConfigurationProperties config = new JasyptEncryptorConfigurationProperties();
 
         final ResolvableType type = ResolvableType.forClass(JasyptEncryptorConfigurationProperties.class);
@@ -89,8 +98,9 @@ public class JasyptEncryptorConfigurationProperties {
     private String password;
 
     /**
-     * Encryption/Decryption Algorithm to be used by Jasypt. For more info on how to get available algorithms visit:
-     * <a href="http://www.jasypt.org/cli.html"/>Jasypt CLI Tools Page</a>. Default Value is {@code "PBEWITHHMACSHA512ANDAES_256"}.
+     * Encryption/Decryption Algorithm to be used by Jasypt. Default Value is {@code "PBEWITHHMACSHA512ANDAES_256"}.
+     * Set to {@code "AES-256-GCM"} (or {@code "AES/GCM/NoPadding"}) with {@code jasypt.encryptor.password} to opt in
+     * to authenticated AES-256-GCM password encryption ahead of 7.0.
      *
      * @see org.jasypt.encryption.pbe.PBEStringEncryptor
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMStringEncryptor
@@ -98,6 +108,21 @@ public class JasyptEncryptorConfigurationProperties {
      * @see SimpleGCMConfig#getAlgorithm()
      */
     private String algorithm = "PBEWITHHMACSHA512ANDAES_256";
+
+    /**
+     * Opt-in migration helper for password-based authenticated AES-GCM ({@code jasypt.encryptor.password} with
+     * {@code jasypt.encryptor.algorithm=AES-256-GCM} or {@code AES/GCM/NoPadding}): when {@code true}, new values are
+     * encrypted as authenticated AES-256-GCM ({@code JSB\x02} header) while existing legacy PBE ciphertexts without
+     * the {@code JSB\x02} header remain decryptable using {@link #passwordGcmLegacyAlgorithm}. Values carrying the
+     * {@code JSB\x02} header are never downgraded to PBE on authentication failure. Default Value is {@code false}.
+     */
+    private boolean passwordGcmDualRead = false;
+
+    /**
+     * Legacy PBE algorithm used to decrypt non-{@code JSB\x02} ciphertexts when {@link #passwordGcmDualRead} is
+     * enabled. Default Value is {@code "PBEWITHHMACSHA512ANDAES_256"}.
+     */
+    private String passwordGcmLegacyAlgorithm = "PBEWITHHMACSHA512ANDAES_256";
 
     /**
      * Cipher transformation for asymmetric encryption. Defaults to {@code RSA}, preserving the historical provider
@@ -210,7 +235,7 @@ public class JasyptEncryptorConfigurationProperties {
     private String privateKeyString = null;
 
     /**
-     * Specify a PEM/DER private key location, in Spring's resource nomenclature (i.e. classpath:resource/path or file://path/to/file)
+     * Specify a PEM/DER private key location, in Spring's resource nomenclature (i.e. classpath:resource/path or file:/path/to/file)
      *
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleAsymmetricStringEncryptor
      * @see SimpleAsymmetricConfig#getPrivateKeyLocation()
@@ -235,7 +260,7 @@ public class JasyptEncryptorConfigurationProperties {
     private String publicKeyString = null;
 
     /**
-     * Specify a PEM/DER public key location, in Spring's resource nomenclature (i.e. classpath:resource/path or file://path/to/file)
+     * Specify a PEM/DER public key location, in Spring's resource nomenclature (i.e. classpath:resource/path or file:/path/to/file)
      *
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleAsymmetricStringEncryptor
      * @see SimpleAsymmetricConfig#getPublicKeyLocation()
@@ -292,6 +317,14 @@ public class JasyptEncryptorConfigurationProperties {
      * @see SimpleGCMConfig#getMaxDecryptionIterations()
      */
     private String gcmMaxDecryptionIterations = null;
+
+    /**
+     * Maximum number of distinct {@code (salt, iterations)} PBKDF2 derived keys kept in the password-mode AES-GCM
+     * LRU cache. Must be positive; defaults to {@code 512}.
+     *
+     * @see SimpleGCMConfig#getDerivedKeyCacheSize()
+     */
+    private Integer gcmDerivedKeyCacheSize = null;
 
     /**
      * Whether values encrypted with {@code jasypt.encryptor.gcm-secret-key-password} by versions before 6.0 can still
@@ -361,9 +394,9 @@ public class JasyptEncryptorConfigurationProperties {
     /**
      * Compatibility alias for callers that used the pre-6.0 migration helper name.
      *
-     * @deprecated use {@link #applyDefaultsBeforeVersion6()}
+     * @deprecated use {@link #applyDefaultsBeforeVersion6()}; scheduled for removal in 7.0.
      */
-    @Deprecated
+    @Deprecated(since = "6.2.0", forRemoval = true)
     public void applyDefaultsBeforeVersion5() {
         applyDefaultsBeforeVersion6();
     }

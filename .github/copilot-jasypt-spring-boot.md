@@ -17,6 +17,7 @@ It works by:
   - `org.springframework.context.ApplicationListener`:
     - `com.ulisesbocchio.jasyptspringboot.configuration.BootstrapSpringApplicationListener`
   - `org.springframework.boot.EnvironmentPostProcessor`:
+    - `com.ulisesbocchio.jasyptspringboot.configuration.EarlyEncryptablePropertySourcesEnvironmentPostProcessor`
     - `com.ulisesbocchio.jasyptspringboot.configuration.EncryptableLoggingEnvironmentListener`
     - `com.ulisesbocchio.jasyptspringboot.configuration.EncryptableSystemEnvironmentPropertySourceWrapperGetSourceWrapperEnvironmentListener`
 
@@ -65,6 +66,7 @@ If you remove or rename it, bootstrap + logging behavior breaks.
     - skips classes configured in `jasypt.encryptor.skip-property-sources` plus defaults:
       - `PropertySource$StubPropertySource`
       - `ConfigurationPropertySourcesPropertySource`
+      - `DynamicValuesPropertySource`
     - chooses **proxy** or **wrapper** interception based on `InterceptionMode`
 
 `InterceptionMode`:
@@ -77,6 +79,7 @@ Default selection is **lazy** and environment-driven:
 - `DefaultLazyEncryptor`:
   - uses `jasypt.encryptor.bean` (default `jasyptStringEncryptor`) to select a custom bean
   - otherwise builds a default encryptor using `StringEncryptorBuilder` + `JasyptEncryptorConfigurationProperties.bindConfigProps`.
+  - binds from the **live** environment on first use; `bindConfigProps` internally binds an unwrapped `EnvCopy`, so binding never decrypts and sources added after bean creation are still seen (#484/#485). Do not bind `jasypt.encryptor.*` with `Binder.get(liveEnvironment)` or from a snapshot taken at bean-creation time.
 - `DefaultLazyPropertyResolver`:
   - uses `jasypt.encryptor.property.resolver-bean` / detector bean / filter bean indirections
   - otherwise creates `DefaultPropertyResolver(encryptor, detector, environment)`
