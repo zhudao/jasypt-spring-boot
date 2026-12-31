@@ -13,11 +13,12 @@ import org.springframework.core.env.ConfigurableEnvironment;
  *
  * @author Sergio.U.Bocchio
  * @version $Id: $Id
+ * @since 3.0.3
  */
 @Mojo(name = "upgrade", defaultPhase = LifecyclePhase.PROCESS_RESOURCES)
 public class UpgradeMojo extends AbstractReencryptMojo {
-    @Parameter(property = "jasypt.plugin.old.major-version", defaultValue = "5")
-    private int oldMajorVersion = 5;
+    @Parameter(property = "jasypt.plugin.old.major-version", defaultValue = "6")
+    private int oldMajorVersion = 6;
 
     /** {@inheritDoc} */
     @Override

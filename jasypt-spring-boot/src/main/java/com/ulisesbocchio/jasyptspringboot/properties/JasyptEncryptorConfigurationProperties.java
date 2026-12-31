@@ -1,12 +1,15 @@
 package com.ulisesbocchio.jasyptspringboot.properties;
 
 import com.ulisesbocchio.jasyptspringboot.EncryptablePropertyFilter;
+import com.ulisesbocchio.jasyptspringboot.caching.CacheMode;
 import com.ulisesbocchio.jasyptspringboot.configuration.EnvCopy;
 import com.ulisesbocchio.jasyptspringboot.encryptor.KeyDerivationDefaults;
 import com.ulisesbocchio.jasyptspringboot.encryptor.SimpleAsymmetricConfig;
+import com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMByteEncryptor;
 import com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMConfig;
 import com.ulisesbocchio.jasyptspringboot.util.AsymmetricCryptography.KeyFormat;
 import lombok.Data;
+import lombok.ToString;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
 import org.springframework.boot.context.properties.bind.BindHandler;
@@ -22,6 +25,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MutablePropertySources;
 
 import java.lang.annotation.Annotation;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 
@@ -33,6 +37,7 @@ import static java.util.Collections.singletonList;
  *
  * @author Ulises Bocchio
  * @version $Id: $Id
+ * @since 1.5
  */
 @SuppressWarnings("ConfigurationProperties")
 @ConfigurationProperties(prefix = "jasypt.encryptor", ignoreUnknownFields = true)
@@ -83,90 +88,124 @@ public class JasyptEncryptorConfigurationProperties {
 
     /**
      * Specify the name of bean to override jasypt-spring-boot's default properties based
-     * {@link org.jasypt.encryption.StringEncryptor}. Default Value is {@code jasyptStringEncryptor}.
+     * {@link com.ulisesbocchio.jasyptspringboot.crypto.StringEncryptor}. Default Value is {@code jasyptStringEncryptor}.
      */
     private String bean = "jasyptStringEncryptor";
 
     /**
      * Master Password used for Encryption/Decryption of properties.
      *
-     * @see org.jasypt.encryption.pbe.PBEStringEncryptor
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMStringEncryptor
-     * @see org.jasypt.encryption.pbe.config.StringPBEConfig#getPassword()
+     * @see com.ulisesbocchio.jasyptspringboot.crypto.JasyptCompatiblePBEStringEncryptor
      * @see SimpleGCMConfig#getSecretKeyPassword()
      */
+    @ToString.Exclude
     private String password;
 
     /**
-     * Encryption/Decryption Algorithm to be used by Jasypt. Default Value is {@code "PBEWITHHMACSHA512ANDAES_256"}.
-     * Set to {@code "AES-256-GCM"} (or {@code "AES/GCM/NoPadding"}) with {@code jasypt.encryptor.password} to opt in
-     * to authenticated AES-256-GCM password encryption ahead of 7.0.
+     * Encryption/Decryption Algorithm to be used with {@code jasypt.encryptor.password}.
+     * Default Value is {@code "AES-256-GCM"} (authenticated AES-256-GCM password encryption).
+     * Set to a legacy PBE algorithm such as {@code "PBEWITHHMACSHA512ANDAES_256"} to explicitly opt into
+     * Jasypt-wire-compatible PBE encryption.
      *
-     * @see org.jasypt.encryption.pbe.PBEStringEncryptor
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMStringEncryptor
-     * @see org.jasypt.encryption.pbe.config.StringPBEConfig#getAlgorithm()
+     * @see com.ulisesbocchio.jasyptspringboot.crypto.JasyptCompatiblePBEStringEncryptor
      * @see SimpleGCMConfig#getAlgorithm()
      */
-    private String algorithm = "PBEWITHHMACSHA512ANDAES_256";
+    private String algorithm = "AES-256-GCM";
 
     /**
-     * Opt-in migration helper for password-based authenticated AES-GCM ({@code jasypt.encryptor.password} with
+     * Migration helper for password-based authenticated AES-GCM ({@code jasypt.encryptor.password} with
      * {@code jasypt.encryptor.algorithm=AES-256-GCM} or {@code AES/GCM/NoPadding}): when {@code true}, new values are
      * encrypted as authenticated AES-256-GCM ({@code JSB\x02} header) while existing legacy PBE ciphertexts without
      * the {@code JSB\x02} header remain decryptable using {@link #passwordGcmLegacyAlgorithm}. Values carrying the
      * {@code JSB\x02} header are never downgraded to PBE on authentication failure. Default Value is {@code false}.
+     * Since 6.2.0.
      */
     private boolean passwordGcmDualRead = false;
 
     /**
      * Legacy PBE algorithm used to decrypt non-{@code JSB\x02} ciphertexts when {@link #passwordGcmDualRead} is
-     * enabled. Default Value is {@code "PBEWITHHMACSHA512ANDAES_256"}.
+     * enabled. Default Value is {@code "PBEWITHHMACSHA512ANDAES_256"}. Since 6.2.0.
      */
     private String passwordGcmLegacyAlgorithm = "PBEWITHHMACSHA512ANDAES_256";
 
     /**
-     * Cipher transformation for asymmetric encryption. Defaults to {@code RSA}, preserving the historical provider
-     * default. A full transformation such as {@code RSA/ECB/PKCS1Padding} can be supplied for portability.
+     * Cipher transformation for asymmetric encryption. Defaults to {@code RSA/ECB/OAEPWithSHA-256AndMGF1Padding} in 7.0+.
+     * Set to {@code RSA} (with {@code asymmetric-hybrid=false}, {@code asymmetric-strict-hybrid=false}) only when reading
+     * legacy 6.x raw-RSA values. Since 6.0.0 (default hardened in 7.0.0).
      */
-    private String asymmetricAlgorithm = "RSA";
+    private String asymmetricAlgorithm = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding";
 
     /**
-     * Whether asymmetric encryption should use the versioned RSA-wrapped AES-GCM format for values longer than RSA
-     * can encrypt directly. Existing raw-RSA ciphertext remains decryptable unless {@link #asymmetricStrictHybrid}
-     * is also enabled.
+     * Whether asymmetric encryption uses the versioned RSA-wrapped AES-GCM hybrid envelope. Defaults to {@code true} in 7.0+.
+     * Since 6.0.0 (default changed to {@code true} in 7.0.0).
      */
-    private boolean asymmetricHybrid = false;
+    private boolean asymmetricHybrid = true;
 
     /**
-     * Opt-in hardening for asymmetric decryption: when {@code true}, requires incoming ciphertexts to match
-     * {@link #asymmetricHybrid} (rejecting raw-RSA downgrade in hybrid mode and hybrid envelopes in raw mode).
-     * Defaults to {@code false} in 6.x for backwards compatibility.
+     * When {@code true}, requires incoming asymmetric ciphertexts to match {@link #asymmetricHybrid}
+     * (rejecting raw-RSA downgrade in hybrid mode and hybrid envelopes in raw mode). Defaults to {@code true} in 7.0+.
+     * Since 6.1.4 (default changed to {@code true} in 7.0.0).
      */
-    private boolean asymmetricStrictHybrid = false;
+    private boolean asymmetricStrictHybrid = true;
 
     /**
-     * Opt-in hardening for hybrid asymmetric encryption: when {@code true} with {@link #asymmetricHybrid},
-     * writes the v2 hybrid envelope using a 256-bit AES DEK and GCM AAD over the envelope header and wrapped key.
-     * Decryption always accepts both v1 and v2 envelopes. Defaults to {@code false} in 6.x for compatibility
-     * with older readers.
+     * When {@code true} with {@link #asymmetricHybrid}, writes the v2 hybrid envelope using a 256-bit AES DEK and
+     * GCM AAD over the envelope header and wrapped key. Decryption accepts both v1 and v2 envelopes.
+     * Defaults to {@code true} in 7.0+. Since 6.1.4 (default changed to {@code true} in 7.0.0).
      */
-    private boolean asymmetricHybridAuthenticated = false;
+    private boolean asymmetricHybridAuthenticated = true;
 
     /**
-     * Optional minimum RSA key modulus size in bits (for example {@code 2048}). {@code 0} disables validation in 6.x.
+     * When {@code true}, decryption rejects legacy v1 hybrid asymmetric envelopes ({@code JASYPT-HYBRID-GCM\0},
+     * 128-bit DEK without GCM AAD) and accepts only authenticated v2 hybrid envelopes ({@code JASYPT-HYBRID-GCM2\0}).
+     * Defaults to {@code false} in 7.1.x. Since 7.1.0.
      */
-    private int asymmetricMinKeyBits = 0;
+    private boolean asymmetricRejectV1Hybrid = false;
+
+    /**
+     * Minimum RSA key modulus size in bits. Defaults to {@code 2048} in 7.0+ ({@code 0} disables validation).
+     * Since 6.1.4 (default changed to {@code 2048} in 7.0.0).
+     */
+    private int asymmetricMinKeyBits = 2048;
+
+    /**
+     * Policy guard that fails fast if a quantum-vulnerable or unauthenticated mode (classical RSA, legacy PBE,
+     * {@code password-gcm-dual-read}, {@code gcm-legacy-decryption}, or raw AES keys smaller than 256 bits) is
+     * configured. Only authenticated AES-256-GCM modes are permitted when {@code true}. Defaults to {@code false}.
+     * Since 7.1.0.
+     */
+    private boolean quantumSafeOnly = false;
+
+    /**
+     * Whether to auto-configure a Spring Boot Actuator {@code SanitizingFunction} that masks every property backed
+     * by an encrypted ({@code ENC(...)}) value (including placeholder aliases and relaxed names) as well as all
+     * {@code jasypt.encryptor.*} encryption settings in {@code /actuator/env} and {@code /actuator/configprops}
+     * regardless of property name. Defaults to {@code true}. Since 7.1.0.
+     */
+    private boolean sanitizeActuator = true;
+
+    /**
+     * Controls how decrypted property values are cached in memory: {@code MEMORY} (default, caches until change or
+     * refresh), {@code NONE} (zero heap retention; decrypts on every lookup), or {@code TTL} (evicts entries after
+     * {@link #cacheTtl}). Since 7.1.0.
+     */
+    private CacheMode cacheMode = CacheMode.MEMORY;
+
+    /**
+     * Time-to-live for cached decrypted property values when {@link #cacheMode} is {@link CacheMode#TTL}.
+     * Must be positive; defaults to 5 minutes ({@code PT5M}). Since 7.1.0.
+     */
+    private Duration cacheTtl = Duration.ofMinutes(5);
 
     /**
      * Number of hashing iterations used to derive the encryption key from the password. When not set, the default
-     * depends on the hash the algorithm uses: {@code 210000} for algorithms based on HMAC-SHA512, such as the default
-     * {@code PBEWITHHMACSHA512ANDAES_256}, and {@code 600000} otherwise, which includes AES-GCM with a password. Versions
-     * before 6.0 defaulted to {@code 1000}; set that value explicitly to keep reading values they encrypted with
-     * {@code jasypt.encryptor.password}.
+     * depends on the hash the algorithm uses: {@code 600000} for the default {@code AES-256-GCM}
+     * ({@code PBKDF2WithHmacSHA256}) and other non-SHA-512 algorithms, and {@code 210000} for PBE algorithms based on
+     * HMAC-SHA512 (such as {@code PBEWITHHMACSHA512ANDAES_256}). Versions before 6.0 defaulted to {@code 1000}.
      *
-     * @see org.jasypt.encryption.pbe.PBEStringEncryptor
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMStringEncryptor
-     * @see org.jasypt.encryption.pbe.config.StringPBEConfig#getKeyObtentionIterations()
      * @see SimpleGCMConfig#getSecretKeyIterations()
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.KeyDerivationDefaults
      */
@@ -174,54 +213,36 @@ public class JasyptEncryptorConfigurationProperties {
 
     /**
      * The size of the pool of encryptors to be created. Default Value is {@code "1"}.
-     *
-     * @see org.jasypt.encryption.pbe.PBEStringEncryptor
-     * @see org.jasypt.encryption.pbe.config.StringPBEConfig#getPoolSize()
      */
     private String poolSize = "1";
 
     /**
      * The name of the {@link java.security.Provider} implementation to be used by the encryptor for obtaining the
      * encryption algorithm. Default Value is {@code null}.
-     *
-     * @see org.jasypt.encryption.pbe.PBEStringEncryptor
-     * @see org.jasypt.encryption.pbe.config.StringPBEConfig#getProviderName()
      */
     private String providerName = null;
 
     /**
      * The class name of the {@link java.security.Provider} implementation to be used by the encryptor for obtaining the
      * encryption algorithm. Default Value is {@code null}.
-     *
-     * @see org.jasypt.encryption.pbe.PBEStringEncryptor
-     * @see org.jasypt.encryption.pbe.config.SimpleStringPBEConfig#setProviderClassName(String)
      */
     private String providerClassName = null;
 
     /**
-     * A {@link org.jasypt.salt.SaltGenerator} implementation to be used by the encryptor. Default Value is
-     * {@code "com.ulisesbocchio.jasyptspringboot.encryptor.SecureRandomSaltGenerator"}.
-     *
-     * @see org.jasypt.encryption.pbe.PBEStringEncryptor
-     * @see org.jasypt.encryption.pbe.config.StringPBEConfig#getSaltGenerator()
+     * A {@link com.ulisesbocchio.jasyptspringboot.crypto.SaltGenerator} implementation to be used by the encryptor.
+     * Default Value is {@code "com.ulisesbocchio.jasyptspringboot.encryptor.SecureRandomSaltGenerator"}.
      */
     private String saltGeneratorClassname = "com.ulisesbocchio.jasyptspringboot.encryptor.SecureRandomSaltGenerator";
 
     /**
-     * A {@link org.jasypt.iv.IvGenerator} implementation to be used by the encryptor. Default Value is
-     * {@code "com.ulisesbocchio.jasyptspringboot.encryptor.SecureRandomIvGenerator"}.
-     *
-     * @see org.jasypt.encryption.pbe.PBEStringEncryptor
-     * @see org.jasypt.encryption.pbe.config.StringPBEConfig#getIvGenerator()
+     * An {@link com.ulisesbocchio.jasyptspringboot.crypto.IvGenerator} implementation to be used by the encryptor.
+     * Default Value is {@code "com.ulisesbocchio.jasyptspringboot.encryptor.SecureRandomIvGenerator"}.
      */
     private String ivGeneratorClassname = "com.ulisesbocchio.jasyptspringboot.encryptor.SecureRandomIvGenerator";
 
     /**
      * Specify the form in which String output will be encoded. {@code "base64"} or {@code "hexadecimal"}. Default Value
      * is {@code "base64"}.
-     *
-     * @see org.jasypt.encryption.pbe.PBEStringEncryptor
-     * @see org.jasypt.encryption.pbe.config.StringPBEConfig#getStringOutputType()
      */
     private String stringOutputType = "base64";
 
@@ -232,6 +253,7 @@ public class JasyptEncryptorConfigurationProperties {
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleAsymmetricStringEncryptor
      * @see SimpleAsymmetricConfig#getPrivateKey()
      */
+    @ToString.Exclude
     private String privateKeyString = null;
 
     /**
@@ -281,6 +303,7 @@ public class JasyptEncryptorConfigurationProperties {
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMStringEncryptor
      * @see SimpleGCMConfig#getSecretKey()
      */
+    @ToString.Exclude
     private String gcmSecretKeyString = null;
 
     /**
@@ -297,6 +320,7 @@ public class JasyptEncryptorConfigurationProperties {
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMStringEncryptor
      * @see SimpleGCMConfig#getSecretKeyPassword()
      */
+    @ToString.Exclude
     private String gcmSecretKeyPassword = null;
 
     /**
@@ -312,15 +336,30 @@ public class JasyptEncryptorConfigurationProperties {
     /**
      * Maximum iteration count accepted from a password-mode AES-GCM ciphertext header. Defaults to 1,000,000.
      * Raise this trusted local limit to read values created with a higher count. It does not limit the explicitly
-     * configured legacy iteration count.
+     * configured legacy iteration count. Since 6.1.4.
      *
      * @see SimpleGCMConfig#getMaxDecryptionIterations()
      */
     private String gcmMaxDecryptionIterations = null;
 
     /**
+     * Minimum raw AES-GCM key size in bits ({@code 0} by default in 7.1.x for backwards compatibility with existing
+     * 128-bit/192-bit raw keys; set to {@code 256} to enforce NIST/CNSA 2.0 AES-256 keys). Automatically enforced
+     * as {@code 256} when {@link #quantumSafeOnly} is {@code true}. Non-extractable HSM/PKCS#11 keys are unaffected.
+     * Since 7.1.0.
+     */
+    private int gcmMinKeyBits = 0;
+
+    /**
+     * When {@code true} in password-mode AES-GCM without an explicit {@link #gcmSecretKeySalt}, generates a fresh
+     * random 16-byte salt per {@code encrypt()} call instead of reusing one salt per encryptor instance.
+     * Defaults to {@code false}. Since 7.1.0.
+     */
+    private boolean gcmPerEncryptionSalt = false;
+
+    /**
      * Maximum number of distinct {@code (salt, iterations)} PBKDF2 derived keys kept in the password-mode AES-GCM
-     * LRU cache. Must be positive; defaults to {@code 512}.
+     * LRU cache. Must be positive; defaults to {@code 512}. Since 6.2.0.
      *
      * @see SimpleGCMConfig#getDerivedKeyCacheSize()
      */
@@ -331,7 +370,7 @@ public class JasyptEncryptorConfigurationProperties {
      * be decrypted. Those values do not carry their salt and iteration count, so their key is derived with
      * {@code jasypt.encryptor.gcm-secret-key-salt}, or an all-zero salt when that is not set, and with
      * {@code jasypt.encryptor.key-obtention-iterations}, or {@code 1000} when that is not set. Only meant for the
-     * time it takes to re-encrypt those values. Default Value is {@code false}.
+     * time it takes to re-encrypt those values. Default Value is {@code false}. Since 6.0.0.
      *
      * @see com.ulisesbocchio.jasyptspringboot.encryptor.SimpleGCMStringEncryptor
      * @see SimpleGCMConfig#isLegacyDecryption()
@@ -357,6 +396,7 @@ public class JasyptEncryptorConfigurationProperties {
      * encrypted properties used in the logging configuration get decrypted. Set it to {@code false} when the
      * logging configuration uses no encrypted properties and the application customizes logging before the
      * application context is refreshed, since the reset discards such customizations. Default Value is {@code true}.
+     * Since 5.0.0.
      */
     private boolean resetLoggingSystem = true;
 
@@ -364,6 +404,7 @@ public class JasyptEncryptorConfigurationProperties {
      * Whether to wrap property sources during Spring Boot environment preparation, before bean definition post-processors run.
      * This is an opt-in integration for clients that read encrypted values from a {@code BeanDefinitionRegistryPostProcessor}.
      * It uses the built-in encryptor, detector, filter, and resolver; custom beans must not be relied on in this phase.
+     * Since 6.0.0.
      */
     private boolean early = false;
 
@@ -380,25 +421,37 @@ public class JasyptEncryptorConfigurationProperties {
     }
 
     /**
-     * Makes these properties describe how versions 3.x, 4.x and 5.x encrypted: every setting whose default changed in 6.0
-     * and that is not set gets the default it had before, and AES-GCM with a password also reads the format written
-     * before 6.0. This is how the Maven plugin's {@code upgrade} goal reads the values it is about to re-encrypt.
+     * Makes these properties describe how versions 6.x encrypted: password mode uses legacy PBE
+     * ({@link #passwordGcmLegacyAlgorithm}, default {@code PBEWITHHMACSHA512ANDAES_256}) and asymmetric mode
+     * uses raw {@code RSA} without strict/authenticated hybrid enforcement or minimum key-size checks.
+     *
+     * @since 7.0.0
+     */
+    public void applyDefaultsBeforeVersion7() {
+        if (com.ulisesbocchio.jasyptspringboot.configuration.StringEncryptorBuilder.isPasswordGcmAlgorithm(algorithm)) {
+            algorithm = passwordGcmLegacyAlgorithm;
+            passwordGcmDualRead = false;
+        }
+        asymmetricAlgorithm = "RSA";
+        asymmetricHybrid = false;
+        asymmetricStrictHybrid = false;
+        asymmetricHybridAuthenticated = false;
+        asymmetricMinKeyBits = 0;
+    }
+
+    /**
+     * Makes these properties describe how versions 3.x, 4.x and 5.x encrypted: every setting whose default changed in
+     * 6.0 or 7.0 gets the default it had before 6.0, and AES-GCM with a password also reads the format written before 6.0.
+     * This is how the {@code upgrade} tooling reads values it is about to re-encrypt.
+     *
+     * @since 6.0.0
      */
     public void applyDefaultsBeforeVersion6() {
+        applyDefaultsBeforeVersion7();
         if (keyObtentionIterations == null) {
             keyObtentionIterations = String.valueOf(KeyDerivationDefaults.LEGACY_ITERATIONS);
         }
         gcmLegacyDecryption = true;
-    }
-
-    /**
-     * Compatibility alias for callers that used the pre-6.0 migration helper name.
-     *
-     * @deprecated use {@link #applyDefaultsBeforeVersion6()}; scheduled for removal in 7.0.
-     */
-    @Deprecated(since = "6.2.0", forRemoval = true)
-    public void applyDefaultsBeforeVersion5() {
-        applyDefaultsBeforeVersion6();
     }
 
     @Data
@@ -440,7 +493,7 @@ public class JasyptEncryptorConfigurationProperties {
          * multi-line property values while preserving surrounding text and line breaks. Requires a delimiter-based
          * {@link com.ulisesbocchio.jasyptspringboot.detector.DefaultPropertyDetector} with non-empty prefix and suffix.
          * Default value is {@code false}, which decrypts only when the entire property value is wrapped by the
-         * configured detector.
+         * configured detector. Since 6.1.4.
          */
         private boolean decryptEmbedded = false;
 

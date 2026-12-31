@@ -13,14 +13,15 @@ an executable CLI, and a Gradle plugin. Keep changes focused on the requested be
 ## Toolchain and compatibility
 - Maven multi-module build; use an installed Maven (`mvn`), not an assumed wrapper.
 - Java source/release baseline is 17. CI tests Java 17, 21, and 25 on Zulu and Temurin; a successful run on one JDK is not the full matrix.
-- The 6.x line builds against Spring Boot `4.2.0`, Spring Cloud `2026.0.0`, and Jasypt `1.9.3`. Check the POM for the exact project version.
-- The 5.x and 6.x lines target Spring Boot 4; do not claim Boot 3 support. The 4.x line serves Boot 3.5.
+- The 7.x line builds against Spring Boot `4.2.1`, Spring Cloud `2026.0.1`, Gradle `8.11.1`, and Maven `3.9.16`, with **zero** `org.jasypt:jasypt` compile/runtime dependency in core modules (`org.jasypt:1.9.3` is `<scope>test</scope>` only in `jasypt-spring-boot-crypto` and an optional bridge dependency in `jasypt-spring-boot-jasypt-compat`). Check the POM for the exact project version.
+- The 5.x, 6.x, and 7.x lines target Spring Boot 4; do not claim Boot 3 support. The 4.x line serves Boot 3.5.
 - Use BOM-managed dependencies and existing test utilities. Preserve Java 17 compatibility and the explicit annotation-processor configuration for newer JDKs.
 
 ## Repository map
 - `jasypt-spring-boot-crypto/`: zero-Spring, zero-`org.jasypt` pure-JDK JCA crypto SPI (`com.ulisesbocchio.jasyptspringboot.crypto`), generators, and clean-room MIT Jasypt-wire-compatible PBE codec (`org.jasypt:1.9.3` is `<scope>test</scope>` only as an interop oracle).
-- `jasypt-spring-boot/`: core package `com.ulisesbocchio.jasyptspringboot`; annotations, property-source conversion, wrappers/proxies, lazy resolution, caching, encryption, SPI adapters, and environment initialization.
+- `jasypt-spring-boot/`: core package `com.ulisesbocchio.jasyptspringboot`; annotations, property-source conversion, wrappers/proxies, lazy resolution, caching, encryption, `LegacyStringEncryptorBridge` SPI + `IncompatibleEncryptorBeanFailureAnalyzer`, and environment initialization. Zero `org.jasypt` compile/runtime dependency.
 - `jasypt-spring-boot-starter/`: package `com.ulisesbocchio.jasyptspringbootstarter`; Spring Boot auto-configuration and Spring Cloud bootstrap wiring.
+- `jasypt-spring-boot-jasypt-compat/`: optional `7.0+` bridge module auto-configuring `LegacyStringEncryptorBridge` for legacy `org.jasypt.encryption.StringEncryptor` beans.
 - `jasypt-maven-plugin/`: package `com.ulisesbocchio.jasyptmavenplugin`; Maven goals and their isolated Spring context. See its `README.md`.
 - `jasypt-cli/`: standalone executable and shared operations used by the Gradle plugin; its executable jar uses the `exec` classifier.
 - `jasypt-gradle-plugin/` and `jasypt-gradle-plugin-marker/`: Gradle tasks, extension, and plugin marker for Maven Central resolution. See the Gradle plugin README.
@@ -73,7 +74,7 @@ mvn -B -ntp verify
 ```
 
 - Use focused tests while iterating, then validate all affected modules. Tests use JUnit 5 and AssertJ; follow nearby conventions.
-- The Gradle TestKit suite exercises all six tasks against the current reactor classes via `runner()` (including value-only tasks without `application.properties` and `passwordEnv`/old-encryptor parity), and separately runs a published-marker test via `publishedRunner()` that resolves pinned version `6.1.3` from Maven Central without the reactor plugin classpath. It uses Gradle 8.10 on Java 17/21 and Gradle 9.1 on Java 25; CI verifies that at least five tests ran with none skipped on each JDK. Gradle supplies its own API and Groovy, so the injected plugin classpath must not include Maven's Gradle API, TestKit, or Groovy jars.
+- The Gradle TestKit suite exercises all six tasks against the current reactor classes via `runner()` (including value-only tasks without `application.properties`, `passwordEnv`/old-encryptor parity, and `6 → 7` upgrades) plus a hermetic plugin-marker POM check (`pluginMarkerPomMatchesGradlePluginCoordinates`). The live Maven Central lookup test (`resolvesPublishedPluginMarkerFromMavenCentral`) is gated behind `-Djasypt.test.liveCentral=true` to avoid CI network flakes. It uses Gradle 8.10 on Java 17/21 and Gradle 9.1 on Java 25; CI verifies that at least five tests ran with none skipped on each JDK. Gradle supplies its own API and Groovy, so the injected plugin classpath must not include Maven's Gradle API, TestKit, or Groovy jars.
 - CI also checks that the Maven goal test suites and every configured Maven Invoker fixture ran successfully on each JDK. Keep coverage for all seven Maven goals and update the CI gate when intentionally changing the fixture inventory.
 - `verify` runs the plugin's Maven Invoker fixtures in addition to unit tests. `test` and `package` do not provide that coverage. `install` also runs them; `-DskipTests` alone does not skip Invoker. Library CI runs them explicitly through `verify` on every matrix leg.
 - Invoker keeps an isolated `target/local-repo`, cached separately from `~/.m2/repository`. Never cache this build's installed `com.github.ulisesbocchio` artifacts or fixture workspaces. Nested Maven invocations have a 180-second timeout; investigate rate limits/timeouts rather than deleting fixtures or silently retrying.
@@ -89,29 +90,36 @@ mvn -B -ntp -f ../jasypt-spring-boot-samples/pom.xml test "-Djasypt.spring.boot.
 - Do not skip tests to report a passing build. Report exact commands, JDK, failures, skipped checks, and any dependency/network blockers.
 - There is no root `build.sh` or Maven wrapper in this checkout. Do not invent formatter/linter commands; inspect project configuration first.
 
-## Pull requests and release notes
-GitHub release notes are generated automatically during `.github/workflows/release.yml` via `gh release create --generate-notes` using `.github/release.yml`. Every PR title and label directly controls the published changelog:
+## Pull requests, multi-version trunks, and release notes
+This repository maintains multiple release trunks (`master` for `7.x`, `support/6.x` for `6.x`, `support/4.x` for `4.x`). See `docs/reference/release-and-versioning.md` for full details.
+
+GitHub release notes combine curated `CHANGELOG.md` entries (extracted via `scripts/extract-release-notes.py`) with `gh release create` / `.github/release.yml` categorized PR lists. Every PR title, label, and `CHANGELOG.md` entry directly controls the published changelog:
 
 - **Title**: Write a clear, concise, user-facing PR title describing the change (avoid vague titles or internal-only jargon — the PR title becomes the release-notes bullet).
+- **Breaking Changes**: Any breaking API, behavior, default, or dependency change MUST:
+  1. Carry the `breaking-change` label,
+  2. Fill out the `## Breaking Changes` section in `.github/pull_request_template.md` with before/after migration steps, and
+  3. Add a bullet under `## [Unreleased]` → `### ⚠️ Breaking Changes` in `CHANGELOG.md`.
 - **Labels**: Always apply the matching release-note label(s) from `.github/release.yml` when opening or updating a PR (GitHub places each PR in the first matching category):
-  - `breaking-change` — Breaking Changes
-  - `security` — Security (security fixes and cryptographic hardening)
-  - `feature` or `enhancement` — New Features & Enhancements
-  - `bug` or `spring cloud refresh` — Bug Fixes
-  - `performance` — Performance (measured improvements)
-  - `doc update` — Documentation
-  - `ci` or `dependencies` — CI & Build
+  - `breaking-change` — ⚠️ Breaking Changes
+  - `security` — 🔒 Security (security fixes and cryptographic hardening)
+  - `feature` or `enhancement` — 🚀 New Features & Enhancements
+  - `bug` or `spring cloud refresh` — 🐛 Bug Fixes
+  - `performance` — ⚡ Performance (measured improvements)
+  - `doc update` — 📚 Documentation
+  - `ci` or `dependencies` — 🧰 CI & Build
   - `ignore-for-release` — Exclude internal/noise PRs from release notes
   - Unlabeled PRs fall into `Other Changes`; do not leave user-facing PRs unlabeled.
-- **Structure**: Follow `.github/pull_request_template.md` with:
-  - `## Summary` — what changed, why, and linked issues (`Fixes #...` / `Refs #...`).
-  - `## Compatibility / Migration` — backwards compatibility, opt-in flags, new properties, or migration notes.
-  - `## Validation` — exact commands, JDK(s), and observed results (never claim unrun checks passed).
-- **Release-notes preview**: Before cutting a release, preview the generated changelog without creating a tag:
+- **`@since` & `Since` Versioning**:
+  - Every new public class, SPI interface, public method, and configuration property (`JasyptEncryptorConfigurationProperties`) MUST include a `@since <version>` Javadoc tag (also exposed to IDE tooltips by `spring-boot-configuration-processor`).
+  - Every new property, CLI flag, Maven goal, Gradle task, or how-to guide MUST include its `Since` version in `docs/reference/` and its guide header.
+- **Structure**: Follow `.github/pull_request_template.md` with `## Summary`, `## Breaking Changes`, `## Compatibility / Migration`, `## Validation`, and `## Documentation & Versioning Checklist`.
+- **Release-notes preview**: Before cutting a release from `master` or `support/<major>.x`, preview both curated and auto-generated notes:
   ```sh
+  python3 scripts/extract-release-notes.py --version <version> --fallback-unreleased
   gh api repos/ulisesbocchio/jasypt-spring-boot/releases/generate-notes \
     -f tag_name="jasypt-spring-boot-parent-<version>" \
-    -f target_commitish=master --jq .body
+    -f target_commitish=<branch> --jq .body
   ```
 
 ## Documentation structure and maintenance

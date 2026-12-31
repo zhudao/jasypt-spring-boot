@@ -1,17 +1,18 @@
 package com.ulisesbocchio.jasyptspringboot.wrapper;
 
+import com.ulisesbocchio.jasyptspringboot.caching.CachePolicy;
 import com.ulisesbocchio.jasyptspringboot.caching.CachingDelegateEncryptablePropertySource;
 import com.ulisesbocchio.jasyptspringboot.EncryptablePropertyFilter;
 import com.ulisesbocchio.jasyptspringboot.EncryptablePropertyResolver;
 import com.ulisesbocchio.jasyptspringboot.EncryptablePropertySource;
-import org.jasypt.encryption.StringEncryptor;
+import com.ulisesbocchio.jasyptspringboot.crypto.StringEncryptor;
 import org.springframework.core.env.PropertySource;
 
 /**
  * <p>Wrapper for {@link org.springframework.core.env.PropertySource} instances that simply delegates the {@link #getProperty} method
  * to the {@link org.springframework.core.env.PropertySource} delegate instance to retrieve properties, while checking if the resulting
  * property is encrypted or not using the Jasypt convention of surrounding encrypted values with "ENC()".</p>
- * <p>When an encrypted property is detected, it is decrypted using the provided {@link org.jasypt.encryption.StringEncryptor}</p>
+ * <p>When an encrypted property is detected, it is decrypted using the provided {@link StringEncryptor}</p>
  *
  * @author Ulises Bocchio
  * @version $Id: $Id
@@ -27,8 +28,17 @@ public class EncryptablePropertySourceWrapper<T> extends PropertySource<T> imple
      * @param filter a {@link com.ulisesbocchio.jasyptspringboot.EncryptablePropertyFilter} object
      */
     public EncryptablePropertySourceWrapper(PropertySource<T> delegate, EncryptablePropertyResolver resolver, EncryptablePropertyFilter filter) {
+        this(delegate, resolver, filter, CachePolicy.memory());
+    }
+
+    /**
+     * Creates an {@link EncryptablePropertySourceWrapper} with an explicit {@link CachePolicy}.
+     *
+     * @since 7.1.0
+     */
+    public EncryptablePropertySourceWrapper(PropertySource<T> delegate, EncryptablePropertyResolver resolver, EncryptablePropertyFilter filter, CachePolicy cachePolicy) {
         super(delegate.getName(), delegate.getSource());
-        encryptableDelegate = new CachingDelegateEncryptablePropertySource<>(delegate, resolver, filter);
+        encryptableDelegate = new CachingDelegateEncryptablePropertySource<>(delegate, resolver, filter, cachePolicy);
     }
 
     /** {@inheritDoc} */

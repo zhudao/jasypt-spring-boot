@@ -2,10 +2,18 @@ package com.ulisesbocchio.jasyptspringboot.crypto;
 
 /**
  * Unchecked exception thrown when an encryption or decryption operation fails.
+ * @since 6.2.0
  */
 public class EncryptionException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
+
+    /**
+     * Creates an exception with no detail message.
+     */
+    public EncryptionException() {
+        super();
+    }
 
     /**
      * Creates an exception with the given detail message.

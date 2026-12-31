@@ -1,9 +1,9 @@
 package com.ulisesbocchio.jasyptspringboot.encryptor;
 
+import com.ulisesbocchio.jasyptspringboot.crypto.ByteEncryptor;
+import com.ulisesbocchio.jasyptspringboot.crypto.EncryptionException;
 import com.ulisesbocchio.jasyptspringboot.util.AsymmetricCryptography;
 import com.ulisesbocchio.jasyptspringboot.util.Singleton;
-import org.jasypt.encryption.ByteEncryptor;
-import org.jasypt.exceptions.EncryptionOperationNotPossibleException;
 
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -15,6 +15,7 @@ import java.security.interfaces.RSAKey;
  *
  * @author Ulises Bocchio
  * @version $Id: $Id
+ * @since 2.1.1
  */
 public class SimpleAsymmetricByteEncryptor implements ByteEncryptor {
 
@@ -24,6 +25,7 @@ public class SimpleAsymmetricByteEncryptor implements ByteEncryptor {
     private final boolean hybrid;
     private final boolean strictHybrid;
     private final boolean hybridAuthenticatedEnvelope;
+    private final boolean rejectV1Hybrid;
     private final int minKeyBits;
 
     /**
@@ -40,6 +42,7 @@ public class SimpleAsymmetricByteEncryptor implements ByteEncryptor {
         hybrid = config.isHybrid();
         strictHybrid = config.isStrictHybrid();
         hybridAuthenticatedEnvelope = config.isHybridAuthenticatedEnvelope();
+        rejectV1Hybrid = config.isRejectV1Hybrid();
         minKeyBits = config.getMinKeyBits();
         privateKey = Singleton.fromLazy((resource, format) -> {
             PrivateKey key = crypto.getPrivateKey(resource, format);
@@ -69,18 +72,15 @@ public class SimpleAsymmetricByteEncryptor implements ByteEncryptor {
     @Override
     public byte[] decrypt(byte[] encryptedMessage) {
         if (encryptedMessage == null) {
-            throw new EncryptionOperationNotPossibleException("Asymmetric decryption failed: ciphertext is null");
+            throw new EncryptionException("Asymmetric decryption failed: ciphertext is null");
         }
         PrivateKey key = privateKey.get();
         try {
-            return this.crypto.decrypt(encryptedMessage, key, hybrid, strictHybrid);
-        } catch (EncryptionOperationNotPossibleException e) {
+            return this.crypto.decrypt(encryptedMessage, key, hybrid, strictHybrid, rejectV1Hybrid);
+        } catch (EncryptionException e) {
             throw e;
         } catch (Exception e) {
-            EncryptionOperationNotPossibleException failure =
-                    new EncryptionOperationNotPossibleException("Asymmetric decryption failed");
-            failure.initCause(e);
-            throw failure;
+            throw new EncryptionException("Asymmetric decryption failed", e);
         }
     }
 }
