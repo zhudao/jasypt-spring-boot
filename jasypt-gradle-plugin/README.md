@@ -15,7 +15,7 @@ pluginManagement {
 }
 
 plugins {
-    id 'com.github.ulisesbocchio.jasypt' version '7.0.0'
+    id 'com.github.ulisesbocchio.jasypt' version '7.2.1'
 }
 ```
 
@@ -27,7 +27,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath 'com.github.ulisesbocchio:jasypt-gradle-plugin:7.0.0'
+        classpath 'com.github.ulisesbocchio:jasypt-gradle-plugin:7.2.1'
     }
 }
 
@@ -37,7 +37,7 @@ apply plugin: 'com.github.ulisesbocchio.jasypt'
 ## Configure and run
 
 The plugin registers `jasyptEncrypt`, `jasyptDecrypt`, `jasyptEncryptValue`, `jasyptDecryptValue`,
-`jasyptReencrypt`, and `jasyptUpgrade` in the `jasypt` task group:
+`jasyptReencrypt`, `jasyptUpgrade`, `jasyptInspect` (`7.1.0+`), and `jasyptKeygen` (`7.2.0+`) in the `jasypt` task group:
 
 ```groovy
 jasypt {
@@ -86,8 +86,15 @@ jasypt {
 }
 ```
 
-All tasks also accept `algorithm`, `config`, `encoding`, delimiter, old-encryptor, and `oldMajorVersion` properties
-(plus `profile` and the additional `6.1.4+` environment/old-encryptor properties above) through the `jasypt` extension.
+All tasks also accept `algorithm`, `suite`, `keyId`, `activeKeyId`, `pqPublicKeyLocation`, `pqPrivateKeyLocation`,
+`wrappedDek`, `keyOut`, `publicOut`, `privateOut`, `config`, `encoding`, delimiter, old-encryptor, and `oldMajorVersion`
+properties (plus `profile` and the additional `6.1.4+` environment/old-encryptor properties above) through the `jasypt`
+extension. `suite` selects one of the 6 `JSB\x03` agile profiles (`7.2.0+`): symmetric `xaes-256-gcm`,
+`argon2id-xaes-256-gcm`, `pbkdf2-xaes-256-gcm`, or asymmetric post-quantum `ml-kem-1024`, `x25519-ml-kem-768`,
+`p384-ml-kem-1024` (when unset, `password` defaults to symmetric `AES-256-GCM`). See the
+[Encryption Primer & Mode Reference](../jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md) and
+[Use JSB3 Suites, Key Rings & Post-Quantum KEM](../docs/how-to/jsb3-keyring-argon2-and-pqc.md) for mode details,
+`jasyptKeygen`, and `JSB\x03` examples.
 Do not put real passwords directly in a build script; prefer `passwordEnv` / `oldPasswordEnv` /
 `oldGcmSecretKeyPasswordEnv` (`6.1.4+`) or Gradle providers backed by properties or environment variables. Note that
 `passwordEnv`, `oldPasswordEnv`, and `oldGcmSecretKeyPasswordEnv` pass the environment variable value literally

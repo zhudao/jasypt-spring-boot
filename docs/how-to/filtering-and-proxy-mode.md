@@ -1,6 +1,6 @@
 [← Documentation Index](../README.md) · [Configuration Reference](../reference/configuration-properties.md#lifecycle-wrapping--spring-cloud)
 
-> **Applies to:** `7.0.x` ([`6.2.x` docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x/docs/how-to/filtering-and-proxy-mode.md) · [`4.0.x` Boot 3](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x)) · **Since:** Proxy mode 1.15 · Filter 2.1.0 · skip-property-sources 3.0.1 · early 6.0.0
+> **Applies to:** `7.2.x` ([`6.2.x` docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x/docs/how-to/filtering-and-proxy-mode.md) · [`4.0.x` Boot 3](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x)) · **Since:** Proxy mode 1.15 · Filter 2.1.0 · skip-property-sources 3.0.1 · early 6.0.0
 
 # How to Filter Properties, Skip Sources, Use Proxy Mode & Early Wrapping
 
@@ -70,9 +70,9 @@ Final classes and command-line sources automatically fall back to wrappers.
 
 ---
 
-## 4. Early Property-Source Wrapping
+## 4. Early Property-Source Wrapping & Bootstrap ConfigData Binding
 
-If a third-party integration reads encrypted properties inside a `BeanDefinitionRegistryPostProcessor` (before Jasypt's normal `BeanFactoryPostProcessor` runs), enable early wrapping:
+If a third-party integration reads encrypted properties inside a `BeanDefinitionRegistryPostProcessor` (before Jasypt's normal `BeanFactoryPostProcessor` runs) or binds bootstrap configuration inside a `ConfigDataLocationResolver` (such as Nacos, Consul, or Vault via `BootstrapRegistry`'s `BindHandler`), enable early mode:
 
 ```yaml
 jasypt:
@@ -80,4 +80,4 @@ jasypt:
     early: true
 ```
 
-> Uses the built-in encryptor, detector, filter, and resolver during environment preparation (custom Jasypt beans are not yet available). Keep `false` (default) unless needed.
+> Uses the built-in encryptor, detector, filter, and resolver during bootstrap and environment preparation (custom Jasypt beans are not yet available). Keep `false` (default) unless needed. `EarlyEncryptablePropertiesBootstrapRegistryInitializer` registers the early `BindHandler` with `registerIfAbsent`, so user-supplied `BindHandler` registrations always take precedence.

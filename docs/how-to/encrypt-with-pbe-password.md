@@ -1,12 +1,12 @@
-[← Documentation Index](../README.md) · [Configuration Reference](../reference/configuration-properties.md#core--password-based-encryption)
+[← Documentation Index](../README.md) · [Encryption Primer & Mode Reference](../../jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md) · [Configuration Reference](../reference/configuration-properties.md#core--password-based-encryption)
 
-> **Applies to:** `7.0.x` ([`6.2.x` docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x/docs/how-to/encrypt-with-pbe-password.md) · [`4.0.x` Boot 3](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x)) · **Since:** 1.0.0 (zero-org.jasypt clean-room codec since 6.2.0; opt-in since 7.0.0)
+> **Applies to:** `7.2.x` ([`6.2.x` docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x/docs/how-to/encrypt-with-pbe-password.md) · [`4.0.x` Boot 3](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x)) · **Since:** 1.0.0 (zero-org.jasypt clean-room codec since 6.2.0; opt-in since 7.0.0)
 
 # How to Encrypt Properties with Password-Based Encryption (PBE)
 
 Classic Jasypt-wire-compatible password-based encryption (`PBEWITHHMACSHA512ANDAES_256`, `210,000` PBKDF2 iterations, random salt & IV) is powered by the clean-room MIT codec in `jasypt-spring-boot-crypto` (zero `org.jasypt:jasypt` dependency) and is **explicitly opt-in** in `7.0+` via `jasypt.encryptor.algorithm: PBEWITHHMACSHA512ANDAES_256`.
 
-> **For new projects:** Use the `7.0` default [AES-256-GCM (Password)](encrypt-with-aes-gcm-password.md) or [AES-256-GCM (256-Bit Key)](encrypt-with-aes-gcm-key.md) for authenticated (tamper-evident) encryption.
+> **For new projects:** Use the `7.0+` default [AES-256-GCM (Password)](encrypt-with-aes-gcm-password.md), [AES-256-GCM (256-Bit Key)](encrypt-with-aes-gcm-key.md), or `JSB\x03` `argon2id-xaes-256-gcm` / `xaes-256-gcm` ([JSB3 Guide](jsb3-keyring-argon2-and-pqc.md)) for authenticated (tamper-evident) encryption. See the [Encryption Primer](../../jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md) for a full comparison.
 
 ---
 
@@ -41,7 +41,7 @@ jasypt encrypt-value \
 <summary><b>Maven Plugin</b></summary>
 
 ```bash
-mvn com.github.ulisesbocchio:jasypt-maven-plugin:7.0.0:encrypt-value \
+mvn com.github.ulisesbocchio:jasypt-maven-plugin:7.2.1:encrypt-value \
   -Djasypt.encryptor.password="$JASYPT_ENCRYPTOR_PASSWORD" \
   -Djasypt.encryptor.algorithm="PBEWITHHMACSHA512ANDAES_256" \
   -Djasypt.plugin.value="my-secret-value"
@@ -91,7 +91,7 @@ jasypt encrypt \
 
 ## 3. Configure Spring Boot
 
-Add `jasypt-spring-boot-starter` (`7.0.0`), set `jasypt.encryptor.algorithm: PBEWITHHMACSHA512ANDAES_256`, and store the `ENC(...)` value in `application.yml`:
+Add `jasypt-spring-boot-starter` (`7.2.1`), set `jasypt.encryptor.algorithm: PBEWITHHMACSHA512ANDAES_256`, and store the `ENC(...)` value in `application.yml`:
 
 ```yaml
 # src/main/resources/application.yml

@@ -14,6 +14,7 @@ The Jasypt Maven Plugin offers several goals to help manage encrypted properties
 - **upgrade**: Upgrade encrypted properties to new default configuration
 - **load**: Load and decrypt properties into Maven properties
 - **inspect**: Inspect `ENC(...)` wire formats, generate CycloneDX 1.6 CBOMs, and enforce CI policy gates without keys or decryption (`7.1.0+`)
+- **keygen**: Generate 256-bit `XAES-256-GCM` / `AES-256-GCM` keys or Post-Quantum `ML-KEM` / PQ-T hybrid key pairs (`7.2.0+`)
 
 ## Installation
 
@@ -25,7 +26,7 @@ Add the plugin to your `pom.xml`:
     <plugin>
       <groupId>com.github.ulisesbocchio</groupId>
       <artifactId>jasypt-maven-plugin</artifactId>
-      <version>7.0.0</version>
+      <version>7.2.1</version>
     </plugin>
   </plugins>
 </build>
@@ -92,10 +93,14 @@ not have to exist.
 
 ### Common Configuration Properties
 
+> **Choosing a mode or `suite`?** See the [Encryption Primer & Mode Reference](../jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md) for symmetric vs. asymmetric modes, the `7.x` default, and all 6 `JSB\x03` suites, and [Use JSB3 Suites, Key Rings & Post-Quantum KEM](../docs/how-to/jsb3-keyring-argon2-and-pqc.md) for `keys.<kid>.*` and `wrapped-dek` examples.
+
 | Property | Description | Default |
 |----------|-------------|---------|
-| `jasypt.encryptor.password` | Encryption password | Required |
-| `jasypt.encryptor.algorithm` | Encryption algorithm | `AES-256-GCM` |
+| `jasypt.encryptor.password` | Encryption password (symmetric) | Required for password modes |
+| `jasypt.encryptor.suite` | `JSB\x03` agile suite (`7.2.0+`): symmetric `xaes-256-gcm`, `argon2id-xaes-256-gcm`, `pbkdf2-xaes-256-gcm`; asymmetric PQC `ml-kem-1024`, `x25519-ml-kem-768`, `p384-ml-kem-1024` | none (uses classical `algorithm` / key mode) |
+| `jasypt.encryptor.key-id` | Optional `JSB\x03` key identifier (`kid`) embedded in the authenticated header (`7.2.0+`) | none |
+| `jasypt.encryptor.algorithm` | Classical (non-`JSB\x03`) encryption algorithm | `AES-256-GCM` |
 | `jasypt.encryptor.key-obtention-iterations` | Key obtention iterations | `600000` for default `AES-256-GCM` and non-SHA-512 algorithms, `210000` for HMAC-SHA512 PBE (`1000` before 6.0) |
 | `jasypt.encryptor.pool-size` | Encryptor pool size | `1` |
 | `jasypt.encryptor.provider-name` | Security provider name | none (the JVM picks the provider) |
@@ -315,6 +320,28 @@ mvn jasypt:inspect \
 - `jasypt.plugin.outputFile` - Write the rendered report atomically to a file instead of logging to stdout
 - `jasypt.plugin.encoding`, `jasypt.plugin.encrypt.prefix`, `jasypt.plugin.encrypt.suffix` - Charset and custom delimiters
 
+### keygen *(since `7.2.0`)*
+
+Generates a 256-bit symmetric key (`xaes-256-gcm` / `aes-256-gcm`) or a Post-Quantum / PQ-T hybrid KEM key pair (`ml-kem-1024`, `x25519-ml-kem-768`, `p384-ml-kem-1024`) without starting Spring. Private keys and symmetric keys written to disk automatically receive `0600` POSIX permissions and refuse symbolic-link targets.
+
+```bash
+# Generate a 256-bit XAES-256-GCM key
+mvn jasypt:keygen \
+  -Djasypt.plugin.suite=xaes-256-gcm \
+  -Djasypt.plugin.out=secrets/xaes.key
+
+# Generate a Post-Quantum / PQ-T hybrid key pair (native on Java 24/25+; Bouncy Castle on Java 17/21)
+mvn jasypt:keygen \
+  -Djasypt.plugin.suite=p384-ml-kem-1024 \
+  -Djasypt.plugin.publicOut=keys/pq-pub.pem \
+  -Djasypt.plugin.privateOut=keys/pq-priv.pem
+```
+
+**Parameters:**
+- `jasypt.plugin.suite` - Target suite: `xaes-256-gcm` (default), `aes-256-gcm`, `ml-kem-1024`, `x25519-ml-kem-768`, or `p384-ml-kem-1024`
+- `jasypt.plugin.out` - Output file path for symmetric keys (required; written atomically with `0600` permissions — secret keys are never logged to Maven output)
+- `jasypt.plugin.publicOut` / `jasypt.plugin.privateOut` - Output file paths for PQ / PQ-T hybrid key pairs (both required; private key written atomically with `0600` permissions — never logged)
+
 ### Secret-Safe Environment Inputs *(since `7.1.0`)*
 
 To avoid passing secrets in `-D` process arguments, supply the **name** of an environment variable instead:
@@ -528,9 +555,9 @@ the Invoker configuration so a cold isolated test repository also works.
 
 - Java 17 or higher to run Maven (the plugin is tested on Java 17, 21 and 25)
 - Maven 3.9 (the plugin is built against Maven 3.9.16 and tested with Maven 3.9; older versions are not tested)
-- The plugin runs on its own class path, with jasypt-spring-boot 7.0.0 and Spring Boot 4.2.1; `encrypt-value` and
+- The plugin runs on its own class path, with jasypt-spring-boot 7.2.1 and Spring Boot 4.2.1; `encrypt-value` and
   `decrypt-value` also run in a directory without a project. The application that reads the encrypted values needs
-  jasypt-spring-boot with the same encryption settings; for version 7.0.0 of the library that means Spring Boot 4.0 or
+  jasypt-spring-boot with the same encryption settings; for version 7.2.1 of the library that means Spring Boot 4.0 or
   higher.
 
 ## License

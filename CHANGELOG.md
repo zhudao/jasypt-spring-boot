@@ -10,6 +10,42 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- **Early vendor `ConfigData` bootstrap decryption (`jasypt.encryptor.early=true`):** Registered `EarlyEncryptablePropertiesBootstrapRegistryInitializer` and `EarlyEncryptablePropertiesBindHandler` via `META-INF/spring.factories` (`BootstrapRegistryInitializer`) so `ENC(...)` values are decrypted during Spring Boot `ConfigDataLocationResolver` binding (such as Nacos, Consul, and Vault) while respecting source precedence, `jasypt.encryptor.*` exclusion, `EncryptablePropertyFilter`, `skip-property-sources`, and `decrypt-embedded`.
+
+
+---
+
+## [7.2.1] - 2026-12-31
+### Security
+- **Embedded-fragment boundary placeholder hardening (`GHSA-24pg-x5hq-7v4j`, #519):** Fixed cross-boundary placeholder collisions in `DefaultPropertyResolver` under `jasypt.encryptor.property.decrypt-embedded=true` when decrypted values end with `\` or `$`, contain unclosed `${`, or collapse via empty secrets adjacent to template placeholders; chained encrypted lookups across trailing escapes decrypt cleanly. Thanks to `@harshkumarse92-ship-it` for the responsible disclosure.
+- **AES-GCM IV generator hardening (#521):** `SimpleGCMByteEncryptor` now explicitly rejects `FixedByteArrayIvGenerator`, `NoIvGenerator`, and any non-plain-IV `IvGenerator` before encryption.
+- **Security policy & CodeQL workflow hardening (#518, #521):** Added `SECURITY.md`, migrated CodeQL to `.github/workflows/codeql.yml` + `.github/codeql/codeql-config.yml` (manual production-only Java build + test exclusions), and hardened `jasypt-spring-boot-samples` CI checkout against cache poisoning (`CWE-349`).
+
+### Changed
+- **Automated documentation version parity (#516):** Synced all documentation version snippets and added `scripts/sync-doc-versions.py` verification + release-time promotion to `verify-docs.py` and `release.yml`.
+
+---
+
+## [7.2.0] - 2026-12-30
+
+### Security
+- **Unified `JSB\x03` agile cryptographic envelope (`jasypt-spring-boot-crypto`, zero third-party runtime dependencies):** Self-describing binary wire format supporting authenticated `kid` key-ID routing, suite agility, and six suites (`jasypt.encryptor.suite`):
+  - `xaes-256-gcm` (`0x01`): Pure JDK 17 C2SP `XAES-256-GCM` with 192-bit random nonces (immune to 96-bit GCM nonce-collision limits).
+  - `argon2id-xaes-256-gcm` (`0x02`): Clean-room pure JDK 17 RFC 9106 `Argon2id` (OWASP default `19456` KiB, `t=2`, `p=1`) + `XAES-256-GCM` with untrusted-header DoS ceilings (`max-memory-kib=65536`, `max-iterations=10`, `max-parallelism=4`).
+  - `pbkdf2-xaes-256-gcm` (`0x03`): `PBKDF2-HMAC-SHA256/512` + `XAES-256-GCM`.
+  - `ml-kem-1024` (`0x10`): CNSA 2.0 pure Post-Quantum `ML-KEM-1024` + `HKDF-SHA-384` + `AES-256-GCM`.
+  - `x25519-ml-kem-768` (`0x11`): PQ/T Hybrid `X25519` + `ML-KEM-768` + `HKDF-SHA-256` + `AES-256-GCM`.
+  - `p384-ml-kem-1024` (`0x12`): CNSA 2.0 PQ/T Hybrid `P-384` + `ML-KEM-1024` + `HKDF-SHA-384` + `AES-256-GCM`.
+  - Adaptive `KemBridge` runs Post-Quantum `ML-KEM` natively with zero dependencies on Java 24/25+ (OpenJDK JEP 496) and automatically routes to optional `org.bouncycastle:bcprov-jdk18on >= 1.79` when present on Java 17/21.
+- **Full `JSB\x03` zero-key inspection & CycloneDX 1.6 CBOM support:** `CiphertextInspector` decodes all six `JSB\x03` wire suites, extracts `kid` and Argon2id/PBKDF2 work factors without keys or decryption, and emits CycloneDX 1.6 CBOM components with `primitive: "kem"` / `"ae"` and NIST quantum security levels (`3` / `5`).
+
+### Added
+- **Live multi-key rotation rings (`KeyRingStringEncryptor`):** Configure `jasypt.encryptor.active-key-id` and `jasypt.encryptor.keys.<kid>.*` for zero-downtime key rotation with $O(1)$ `kid` header dispatch and automatic fallback to top-level legacy settings for non-`JSB\x03` ciphertexts.
+- **Two-tier SOPS-style shared DEK mode (`WrappedDekStringEncryptor`):** Configure `jasypt.encryptor.wrapped-dek` to wrap a 256-bit DEK once with a Post-Quantum KEM (or key ring) master encryptor while keeping per-property ciphertexts compact (~116-char `XAES-256-GCM`).
+- **CLI, Maven & Gradle parity for `7.2.0`:** Added `jasypt keygen`, `jasypt wrap-dek`, `mvn jasypt:keygen`, `./gradlew jasyptKeygen`, and full `--suite`, `--key-id`, `--active-key-id`, `--pq-*`, `--wrapped-dek`, and `--argon2-*` options (private & symmetric keys written atomically with `0600` POSIX permissions and symlink refusal).
+- How-to guide [`docs/how-to/jsb3-keyring-argon2-and-pqc.md`](docs/how-to/jsb3-keyring-argon2-and-pqc.md) covering `XAES-256-GCM`, `Argon2id`, live rotation rings, Post-Quantum `ML-KEM`, and compact `wrapped-dek` deployments.
+
 ---
 
 ## [7.1.0] - 2026-12-30
@@ -133,7 +169,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Legacy Line
 - Final Spring Boot `2.x` release. See [`jasypt-spring-boot-parent-3.0.5` docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-3.0.5).
 
-[Unreleased]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.1.0...master
+[Unreleased]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.2.1...master
+[7.2.1]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.2.0...jasypt-spring-boot-parent-7.2.1
+[7.2.0]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.1.0...jasypt-spring-boot-parent-7.2.0
 [7.1.0]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.0.0...jasypt-spring-boot-parent-7.1.0
 [7.0.0]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-6.2.1...jasypt-spring-boot-parent-7.0.0
 [6.2.1]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-6.2.0...jasypt-spring-boot-parent-6.2.1

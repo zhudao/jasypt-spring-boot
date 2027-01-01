@@ -2,7 +2,7 @@
 
 # jasypt-spring-boot
 
-**Zero-boilerplate property encryption for Spring Boot 4 — authenticated AES-256-GCM, RSA hybrid, and Jasypt-compatible PBE with zero `org.jasypt` runtime dependency, plus a standalone CLI, Maven plugin, and Gradle plugin.**
+**Zero-boilerplate property encryption for Spring Boot 4 — `JSB\x03` (`XAES-256-GCM`, clean-room `Argon2id`, Post-Quantum `ML-KEM` / PQ-T Hybrid, live multi-key rings), authenticated `AES-256-GCM`, RSA hybrid, and Jasypt-compatible PBE with zero third-party runtime crypto dependencies, plus a standalone CLI, Maven plugin, and Gradle plugin.**
 
 [![Java CI](https://github.com/ulisesbocchio/jasypt-spring-boot/actions/workflows/maven.yml/badge.svg)](https://github.com/ulisesbocchio/jasypt-spring-boot/actions/workflows/maven.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/com.github.ulisesbocchio/jasypt-spring-boot-starter?style=flat-square&label=Maven%20Central)](https://central.sonatype.com/artifact/com.github.ulisesbocchio/jasypt-spring-boot-starter)
@@ -10,9 +10,9 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0%2B-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-[60-Second Quick Start](#quick-start) · [Choose an Encryption Mode](#choose-an-encryption-mode) · [How-To Guides](#how-to-guides) · [CLI & Plugins](docs/how-to/install-cli.md) · [Reference](docs/reference/configuration-properties.md) · [Changelog](CHANGELOG.md) · [Samples](https://github.com/ulisesbocchio/jasypt-spring-boot-samples)
+[60-Second Quick Start](#quick-start) · [Choose an Encryption Mode](#choose-an-encryption-mode) · [Encryption Primer](jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md) · [How-To Guides](#how-to-guides) · [CLI & Plugins](docs/how-to/install-cli.md) · [Reference](docs/reference/configuration-properties.md) · [Changelog](CHANGELOG.md) · [Samples](https://github.com/ulisesbocchio/jasypt-spring-boot-samples)
 
-**Docs & Samples by Version:** **`7.1.x` *(current)*** · [`6.2.x` Docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x) ([Samples](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/support/6.x)) · [`5.0.x` Docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-5.0.0) ([Samples](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/v5.0.0)) · [`4.0.x` (Boot 3) Docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x) ([Samples](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/support/4.x)) · [`3.0.x` (Boot 2) Docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-3.0.5)
+**Docs & Samples by Version:** **`7.2.x` *(current)*** · [`6.2.x` Docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x) ([Samples](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/support/6.x)) · [`5.0.x` Docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-5.0.0) ([Samples](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/v5.0.0)) · [`4.0.x` (Boot 3) Docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x) ([Samples](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/support/4.x)) · [`3.0.x` (Boot 2) Docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-3.0.5)
 
 </div>
 
@@ -46,7 +46,7 @@ Complete loop in under 60 seconds: **add starter → encrypt a secret → config
 <dependency>
     <groupId>com.github.ulisesbocchio</groupId>
     <artifactId>jasypt-spring-boot-starter</artifactId>
-    <version>7.0.0</version>
+    <version>7.2.1</version>
 </dependency>
 ```
 
@@ -57,7 +57,7 @@ Complete loop in under 60 seconds: **add starter → encrypt a secret → config
 
 ```groovy
 dependencies {
-    implementation 'com.github.ulisesbocchio:jasypt-spring-boot-starter:7.0.0'
+    implementation 'com.github.ulisesbocchio:jasypt-spring-boot-starter:7.2.1'
 }
 ```
 
@@ -77,7 +77,7 @@ jasypt encrypt-value --password-env JASYPT_ENCRYPTOR_PASSWORD --value "my-db-sec
 <summary><b>Or encrypt with Maven without installing the CLI</b></summary>
 
 ```bash
-mvn com.github.ulisesbocchio:jasypt-maven-plugin:7.0.0:encrypt-value \
+mvn com.github.ulisesbocchio:jasypt-maven-plugin:7.2.1:encrypt-value \
   -Djasypt.encryptor.password="change-me-in-prod" \
   -Djasypt.plugin.value="my-db-secret"
 ```
@@ -111,14 +111,32 @@ Want a full 5-minute guided walkthrough with tests? Follow the [First Encrypted 
 
 ## Choose an Encryption Mode
 
-Every flavor guide is self-contained and walks through **Key Setup → Encrypting Properties (CLI / Maven / Gradle) → Spring Boot Configuration → Retrieval & Decryption**:
+> **New to encryption modes or `suite`?** Read the **[Encryption Primer & Mode Reference →](jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md)** for a plain-English guide to **symmetric vs. asymmetric** encryption, KDFs (`PBKDF2` vs. `Argon2id`), nonces, post-quantum KEMs, and exact mode selection precedence.
+>
+> - **Default in `7.x`:** Setting only `jasypt.encryptor.password` uses **Symmetric `AES-256-GCM` (password mode)** (`PBKDF2WithHmacSHA256`, `600,000` iterations, authenticated `JSB\x02` wire format) — no extra config needed.
+> - **What is `suite` (`jasypt.encryptor.suite` / CLI `--suite`)?** Introduced in `7.2.0`, `suite` picks one of the **6 modern, self-describing `JSB\x03` profiles** (3 symmetric, 3 asymmetric post-quantum/hybrid) whose authenticated wire header records the suite, optional `key-id` (`kid`) for live key rings, KDF params, and nonce/KEM payload.
 
-| Mode | Security | Best For | Self-Contained Guide |
-|---|---|---|---|
-| **AES-256-GCM (256-bit key)** | Authenticated (AEAD) | **Recommended for production & CI/CD** — fastest, tamper-evident, key injected from secret manager or file | [Encrypt with AES-256-GCM Key →](docs/how-to/encrypt-with-aes-gcm-key.md) |
-| **AES-256-GCM (password)** | Authenticated (AEAD + PBKDF2) | **Default in `7.0+`** when setting `jasypt.encryptor.password` — authenticated encryption from a passphrase | [Encrypt with AES-256-GCM Password →](docs/how-to/encrypt-with-aes-gcm-password.md) |
-| **Asymmetric RSA + Hybrid** | Public/Private + AEAD | Teams where developers/CI encrypt with a **public key** and only production holds the **private key** (OAEP-SHA256 + authenticated hybrid v2 by default in `7.0+`) | [Encrypt with Asymmetric RSA →](docs/how-to/encrypt-with-asymmetric-rsa.md) |
-| **Password-Based (PBE)** | Unauthenticated CBC (opt-in in `7.0+`) | Existing Jasypt deployments (`algorithm: PBEWITHHMACSHA512ANDAES_256`) | [Encrypt with PBE Password →](docs/how-to/encrypt-with-pbe-password.md) |
+### Symmetric Modes *(same password or 256-bit key encrypts and decrypts)*
+
+| Mode | Default / Selector | Security & Format | Best For | Step-by-Step Guide |
+|---|---|---|---|---|
+| **AES-256-GCM (password)** | **Default** when only `password` is set | Authenticated AEAD + PBKDF2 600k (`JSB\x02`) | Zero-config authenticated encryption from a passphrase | [AES-256-GCM Password Guide →](docs/how-to/encrypt-with-aes-gcm-password.md) |
+| **AES-256-GCM (256-bit key)** | `gcm-secret-key-location` / `gcm-secret-key-string` | Authenticated AEAD, 96-bit IV (raw GCM) | Fast production & CI/CD setup with a secret manager or mounted key file | [AES-256-GCM Key Guide →](docs/how-to/encrypt-with-aes-gcm-key.md) |
+| **`XAES-256-GCM` (256-bit key)** | `suite: xaes-256-gcm` (`--suite xaes-256-gcm`) | 192-bit nonce AEAD, pure JDK 17 (`JSB\x03`) | **Recommended modern symmetric mode** — eliminates 96-bit nonce limits & supports `kid` key rings | [JSB3 & Key Rings Guide →](docs/how-to/jsb3-keyring-argon2-and-pqc.md) |
+| **`Argon2id` + `XAES-256-GCM` (password)** | `suite: argon2id-xaes-256-gcm` (`--suite argon2id-xaes-256-gcm`) | Memory-hard RFC 9106 KDF + 192-bit nonce AEAD, pure JDK 17 (`JSB\x03`) | Strongest password-based mode (resists GPU/ASIC offline cracking) | [JSB3 & Key Rings Guide →](docs/how-to/jsb3-keyring-argon2-and-pqc.md) |
+| **`PBKDF2` + `XAES-256-GCM` (password)** | `suite: pbkdf2-xaes-256-gcm` (`--suite pbkdf2-xaes-256-gcm`) | FIPS-friendly PBKDF2 + 192-bit nonce AEAD (`JSB\x03`) | Password mode with `JSB\x03` `kid` key-ring routing and standard JCA PBKDF2 | [JSB3 & Key Rings Guide →](docs/how-to/jsb3-keyring-argon2-and-pqc.md) |
+| **Legacy PBE (password)** | `password` + `algorithm: PBEWITHHMACSHA512ANDAES_256` *(opt-in)* | Unauthenticated CBC (Jasypt 1.9.x wire format) | Backwards compatibility with existing Jasypt 1.9.x / `6.x` deployments | [Legacy PBE Guide →](docs/how-to/encrypt-with-pbe-password.md) |
+
+### Asymmetric Modes *(direct encryption uses only the public key; decryption uses the private key — note: two-tier `wrapped-dek` writers also unwrap the DEK and therefore need decryption access)*
+
+| Mode | Selector | Security & Format | Best For | Step-by-Step Guide |
+|---|---|---|---|---|
+| **RSA + Authenticated Hybrid** | `public-key-*` / `private-key-*` | `RSA-OAEP-SHA256` + `AES-256-GCM` Hybrid v2 (default for RSA in `7.0+`) | Classical public/private key separation | [Asymmetric RSA Guide →](docs/how-to/encrypt-with-asymmetric-rsa.md) |
+| **Post-Quantum `ML-KEM-1024`** | `suite: ml-kem-1024` + `pq-*-key-*` | Pure NIST FIPS 203 `ML-KEM-1024` + `HKDF-SHA-384` + `AES-256-GCM` (`JSB\x03`) | CNSA 2.0 pure post-quantum key separation (Level 5; native on Java 24/25+, requires Bouncy Castle `>= 1.79` on Java 17/21 or a registered `KEM` provider on Java 21) | [JSB3 & Post-Quantum Guide →](docs/how-to/jsb3-keyring-argon2-and-pqc.md) |
+| **PQ/T Hybrid `X25519 + ML-KEM-768`** | `suite: x25519-ml-kem-768` (`--suite xwing`) + `pq-*-key-*` | Classical `X25519` + `ML-KEM-768` + `AES-256-GCM` (`JSB\x03`) | **Recommended post-quantum hybrid** (secure if either classical or PQ holds; Level 3; native on Java 24/25+, requires Bouncy Castle `>= 1.79` on Java 17/21 or a registered `KEM` provider on Java 21) | [JSB3 & Post-Quantum Guide →](docs/how-to/jsb3-keyring-argon2-and-pqc.md) |
+| **PQ/T Hybrid `P-384 + ML-KEM-1024`** | `suite: p384-ml-kem-1024` + `pq-*-key-*` | Classical `P-384` + `ML-KEM-1024` + `AES-256-GCM` (`JSB\x03`) | CNSA 2.0 / FIPS-aligned classical + post-quantum hybrid (Level 5; native on Java 24/25+, requires Bouncy Castle `>= 1.79` on Java 17/21 or a registered `KEM` provider on Java 21) | [JSB3 & Post-Quantum Guide →](docs/how-to/jsb3-keyring-argon2-and-pqc.md) |
+
+> **Key Management Patterns (`JSB\x03`, `7.2.0+`):** Compose any `JSB\x03` suite with **live multi-key rotation rings** (`jasypt.encryptor.keys.<kid>.*` + `active-key-id`) for zero-downtime rotation, or **two-tier envelope encryption** (`jasypt.encryptor.wrapped-dek` / `jasypt wrap-dek`) for compact ciphertexts under post-quantum KEMs *(note: `wrapped-dek` writers unwrap the DEK first and therefore need the KEK/private key; use direct asymmetric mode when writers must not decrypt)*. See the [Encryption Primer](jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md#key-management-patterns-key-rings--envelope-wrapped-dek) and [JSB3 Guide](docs/how-to/jsb3-keyring-argon2-and-pqc.md).
 
 ---
 
@@ -149,7 +167,7 @@ Every flavor guide is self-contained and walks through **Key Setup → Encryptin
 | **Spring Boot Wiring** | [Choose an Integration Mode (Starter, `@EnableEncryptableProperties`, `@EncryptablePropertySource`, Custom `Environment`)](docs/how-to/integration-modes.md) |
 | **Customizing Decryption** | [Register a Custom `StringEncryptor`](docs/how-to/custom-encryptor.md) · [Custom Delimiters, Embedded YAML (`decrypt-embedded`), Detector & Resolver](docs/how-to/custom-delimiters-and-resolvers.md) |
 | **Filtering & Lifecycle** | [Filter Properties, Skip Sources, Proxy Mode & `early=true`](docs/how-to/filtering-and-proxy-mode.md) · [Spring Cloud & Kubernetes Runtime Refresh](docs/how-to/spring-cloud-and-kubernetes-refresh.md) · [Logging Reset & GraalVM Native Image](docs/how-to/logging-and-native-image.md) |
-| **Auditing, Hygiene & CBOM** | [Audit Ciphertexts, Generate CycloneDX 1.6 CBOM & Harden Secret Hygiene (`7.1.0+`)](docs/how-to/audit-and-cbom-inspection.md) |
+| **Auditing, Hygiene & PQC** | [Audit Ciphertexts, Generate CycloneDX 1.6 CBOM & Harden Secret Hygiene (`7.1.0+`)](docs/how-to/audit-and-cbom-inspection.md) · [`JSB\x03`: `XAES-256-GCM`, `Argon2id`, Live Key Rings & Post-Quantum `ML-KEM` (`7.2.0+`)](docs/how-to/jsb3-keyring-argon2-and-pqc.md) |
 
 Browse the complete index in [docs/README.md](docs/README.md).
 
@@ -174,7 +192,7 @@ For architectural internals and security tradeoffs, see [Architecture & Security
 
 ## Reference, Migration & Architecture
 
-- **Lookup Reference:** [All `jasypt.encryptor.*` Properties](docs/reference/configuration-properties.md) · [CLI Flags, Maven Goals & Gradle Tasks](docs/reference/cli-and-plugin-commands.md) · [Release & Multi-Version Policy](docs/reference/release-and-versioning.md)
+- **Lookup Reference:** [Encryption Primer & Mode Reference](jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md) · [All `jasypt.encryptor.*` Properties](docs/reference/configuration-properties.md) · [CLI Flags, Maven Goals & Gradle Tasks](docs/reference/cli-and-plugin-commands.md) · [Release & Multi-Version Policy](docs/reference/release-and-versioning.md)
 - **Changelog & Upgrading:** [Changelog (with Breaking Changes)](CHANGELOG.md) · [Upgrading to `7.0.0` (From `6.x`)](docs/migration/upgrading-to-7.0.md) · [Preparing for `7.0.0` (Starting in `6.2+`)](docs/migration/preparing-for-7.0.md) · [Upgrading from `5.x` or `4.x` to `6.x`](docs/migration/upgrading-to-6.x.md)
 - **Module READMEs:** [`jasypt-cli`](jasypt-cli/README.md) · [`jasypt-maven-plugin`](jasypt-maven-plugin/README.md) · [`jasypt-gradle-plugin`](jasypt-gradle-plugin/README.md) · [`jasypt-spring-boot-crypto`](jasypt-spring-boot-crypto/README.md) · [`jasypt-spring-boot-jasypt-compat`](jasypt-spring-boot-jasypt-compat/README.md)
 
@@ -190,7 +208,7 @@ Explore **28 runnable Spring Boot sample applications** (also executed as our CI
 
 | Version Line | Spring Boot | Java | Release Trunk | Docs | Samples | Highlights |
 |---|---|---|---|---|---|---|
-| **`7.1.x`** *(current)* | `4.0+` (built against `4.2.1`) | `17`, `21`, `25` | [`master`](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/master) | [Docs (`7.x`)](docs/README.md) | [Samples (`7.x`)](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/master) | Zero `org.jasypt:jasypt` runtime dependency, authenticated `AES-256-GCM` & hardened RSA hybrid defaults, zero-key `inspect` / CycloneDX 1.6 CBOM, Actuator sanitization & secret hygiene |
+| **`7.2.x`** *(current)* | `4.0+` (built against `4.2.1`) | `17`, `21`, `25` | [`master`](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/master) | [Docs (`7.x`)](docs/README.md) | [Samples (`7.x`)](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/master) | Zero third-party crypto runtime deps, `JSB\x03` agile suites (`XAES-256-GCM`, clean-room `Argon2id`, Post-Quantum `ML-KEM` / PQ-T hybrid, live multi-key rings, SOPS-style `wrapped-dek`), zero-key `inspect` / CycloneDX 1.6 CBOM, Actuator sanitization & secret hygiene |
 | **`6.2.x`** *(maintenance)* | `4.0+` | `17`, `21`, `25` | [`support/6.x`](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x) | [Docs (`6.2.x`)](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x/docs/README.md) | [Samples (`6.2.x`)](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/support/6.x) | Bridge release with `jasypt-spring-boot-crypto`, opt-in password `AES-256-GCM`, hardened RSA hybrid, standalone `jasypt` CLI + Homebrew |
 | `5.0.x` *(superseded)* | `4.0+` | `17`, `21`, `25` | Tag `5.0.0` | [Docs (`5.0.0`)](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-5.0.0) | [Samples (`5.0.0`)](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/v5.0.0) | Initial Spring Boot 4 release (upgrade to `6.2.x` or `7.0.x` for CVE-2026-9370 defaults) |
 | **`4.0.x`** *(Boot 3 maintenance)* | `3.5.x` | `17+` | [`support/4.x`](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x) | [Docs (`4.0.x`)](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x) | [Samples (`4.0.x`)](https://github.com/ulisesbocchio/jasypt-spring-boot-samples/tree/support/4.x) | Maintenance line for Spring Boot 3 |
@@ -200,6 +218,7 @@ Explore **28 runnable Spring Boot sample applications** (also executed as our CI
 
 ## Support & License
 
+- **Security:** [Security Policy](SECURITY.md)
 - **Issues & Discussions:** [GitHub Issues](https://github.com/ulisesbocchio/jasypt-spring-boot/issues)
 - **Sponsor:** [Buy me a beer](https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=H8W3W8V7G474J) · [GitHub Sponsors](https://github.com/sponsors/ulisesbocchio)
 - **License:** [MIT License](LICENSE)
