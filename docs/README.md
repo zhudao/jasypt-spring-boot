@@ -1,6 +1,6 @@
 # Documentation Index
 
-> **Version:** **`7.2.x` *(current)*** · [Previous Version Docs: `6.2.x`](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x/docs/README.md) · [`5.0.x`](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-5.0.0) · [`4.0.x` (Boot 3)](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x) · [`3.0.x` (Boot 2)](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-3.0.5) · [Samples by Version](https://github.com/ulisesbocchio/jasypt-spring-boot-samples#version-compatibility--branches)
+> **Version:** **`7.3.x` *(current)*** · [Previous Version Docs: `6.2.x`](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/6.x/docs/README.md) · [`5.0.x`](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-5.0.0) · [`4.0.x` (Boot 3)](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/support/4.x) · [`3.0.x` (Boot 2)](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-3.0.5) · [Samples by Version](https://github.com/ulisesbocchio/jasypt-spring-boot-samples#version-compatibility--branches)
 
 Documentation is organized by **what you are trying to do** (following [Diátaxis](https://diataxis.fr/)):
 
@@ -58,7 +58,7 @@ Documentation is organized by **what you are trying to do** (following [Diátaxi
 ## Explanation *(Background & design)*
 
 - [Encryption Primer & Mode Reference](../jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md) — Symmetric vs. asymmetric encryption, AEAD, KDFs (`PBKDF2` vs. `Argon2id`), `suite` (`JSB\x03`), Post-Quantum `ML-KEM`, key rings, and mode selection precedence.
-- [Architecture & Security Tradeoffs](explanation/architecture-and-security.md) — How property-source decoration works, caching, `jasypt-spring-boot-crypto`, and mode security tradeoffs.
+- [Architecture, Spring Lifecycle & Security Tradeoffs](explanation/architecture-and-security.md) — Spring Boot 4 startup timeline, complete map of every Spring class used/registered/extended, how `EarlyEncryptablePropertiesBindHandler` works, property-source decoration, `EnvCopy`, `jasypt-spring-boot-crypto`, and encryption mode tradeoffs.
 
 ---
 

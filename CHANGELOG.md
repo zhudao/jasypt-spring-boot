@@ -10,11 +10,19 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+
+---
+
+## [7.3.0] - 2027-01-01
 ### Added
 - **Unified `JSB\x03` (`0x20`) Cloud KMS & HashiCorp Vault Transit envelope encryption:**
   - Added vendor-agnostic `KmsKeyWrapper` SPI and `KmsEnvelopeEncryptor` (`XAES-256-GCM` payload, authenticated header/providerId/kid/wrappedDek AAD, bounded LRU + TTL unwrapped-DEK cache with zeroing on eviction/close) in `jasypt-spring-boot-crypto` with zero third-party runtime dependencies, plus zero-key `CiphertextInspector` / CycloneDX 1.6 CBOM decoding for `0x20` envelopes.
   - Added four optional zero-bloat Spring Boot starter modules — `jasypt-spring-boot-kms-aws` (AWS KMS SDK v2), `jasypt-spring-boot-kms-gcp` (Google Cloud KMS), `jasypt-spring-boot-kms-azure` (Azure Key Vault Keys + `DefaultAzureCredential`), and zero-extra-dependency `jasypt-spring-boot-vault-transit` (pure JDK 17 `HttpClient` with HTTPS enforcement and path validation) — each composing seamlessly with `jasypt.encryptor.wrapped-dek` and safe `EnvCopy` property binding.
-- **Early vendor `ConfigData` bootstrap decryption (`jasypt.encryptor.early=true`):** Registered `EarlyEncryptablePropertiesBootstrapRegistryInitializer` and `EarlyEncryptablePropertiesBindHandler` via `META-INF/spring.factories` (`BootstrapRegistryInitializer`) so `ENC(...)` values are decrypted during Spring Boot `ConfigDataLocationResolver` binding (such as Nacos, Consul, and Vault) while respecting source precedence, `jasypt.encryptor.*` exclusion, `EncryptablePropertyFilter`, `skip-property-sources`, and `decrypt-embedded`.
+- **Early vendor `ConfigData` bootstrap decryption (`jasypt.encryptor.early=true`):** Registered `EarlyEncryptablePropertiesBootstrapRegistryInitializer` and `EarlyEncryptablePropertiesBindHandler` via `META-INF/spring.factories` (`BootstrapRegistryInitializer`) so `ENC(...)` values are decrypted during Spring Boot `ConfigDataLocationResolver` binding (such as Nacos, Consul, and Vault) while respecting source precedence, typed conversion recovery (`Integer`, `Duration`, `char[]`, custom converters), `jasypt.encryptor.*` exclusion, `EncryptablePropertyFilter` (including original camelCase and env-var keys), `skip-property-sources`, and `decrypt-embedded`.
+
+### Documentation
+- **Encryption Primer & Mode Reference (#522):** Added `jasypt-spring-boot-crypto/ENCRYPTION-PRIMER.md`, split `README.md` into clear Symmetric vs. Asymmetric mode tables with defaults and `JSB\x03` `suite` explanations.
+- **Early `ConfigData`, Cloud KMS / Vault & Spring Architecture Guides (#525):** Expanded `docs/how-to/filtering-and-proxy-mode.md` (Section 4), `docs/how-to/cloud-kms-and-vault-envelopes.md`, and all four optional KMS/Vault module READMEs (when to use each starter, cloud auth chains & IAM roles, zero-wiring auto-configuration & custom bean escape hatches, lifecycle), and expanded `docs/explanation/architecture-and-security.md` with the Spring Boot 4 startup timeline, a complete map of Spring classes registered/extended by the library, and a walkthrough of `EarlyEncryptablePropertiesBootstrapRegistryInitializer` / `EarlyEncryptablePropertiesBindHandler`.
 
 
 ---
@@ -172,7 +180,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Legacy Line
 - Final Spring Boot `2.x` release. See [`jasypt-spring-boot-parent-3.0.5` docs](https://github.com/ulisesbocchio/jasypt-spring-boot/tree/jasypt-spring-boot-parent-3.0.5).
 
-[Unreleased]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.2.1...master
+[Unreleased]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.3.0...master
+[7.3.0]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.2.1...jasypt-spring-boot-parent-7.3.0
 [7.2.1]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.2.0...jasypt-spring-boot-parent-7.2.1
 [7.2.0]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.1.0...jasypt-spring-boot-parent-7.2.0
 [7.1.0]: https://github.com/ulisesbocchio/jasypt-spring-boot/compare/jasypt-spring-boot-parent-7.0.0...jasypt-spring-boot-parent-7.1.0
